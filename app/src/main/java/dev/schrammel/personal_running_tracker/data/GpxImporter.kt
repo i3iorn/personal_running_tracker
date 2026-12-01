@@ -23,9 +23,13 @@ class GpxImporter {
         val gpsObservations: List<GpsObservation>,
     )
 
-    fun importGpx(xmlContent: String, maxPoints: Int = 100_000, maxXmlChars: Long = MAX_XML_CHARS.toLong()): ImportResult {
+    fun importGpx(xmlContent: String, maxPoints: Int = 100_000, maxXmlChars: Long = MAX_XML_CHARS.toLong(), maxImportMb: Int = 10): ImportResult {
+        val sizeMb = xmlContent.length / 1_000_000.0
+        if (sizeMb > maxImportMb.toDouble()) {
+            throw IllegalArgumentException("GPX file too large ($sizeMb MB > $maxImportMb MB)")
+        }
         if (xmlContent.length > maxXmlChars) {
-            throw IllegalArgumentException("GPX file too large (limit ${maxXmlChars / 1_000_000} MB)")
+            throw IllegalArgumentException("GPX XML too large (limit ${maxXmlChars / 1_000_000} MB)")
         }
         val factory = DocumentBuilderFactory.newInstance()
         // Hardened against XXE / external entity attacks on untrusted input

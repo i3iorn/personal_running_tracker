@@ -190,22 +190,27 @@ class StatisticsActivity : AppCompatActivity() {
         val units = dev.schrammel.personal_running_tracker.domain.units.Units
         fun dist(m: Double) = "%.2f %s".format(units.distance(m, prefs.distanceUnit), units.distanceLabel(prefs.distanceUnit))
         fun hms(s: Long) = units.durationText(s)
+        // Primary speed/pace metric respects the user's PACE/SPEED display setting.
+        val primaryLabel = units.primaryMetricLabel(prefs.speedDisplayMode)
+        val avgPrimary = units.speedOrPaceText(
+            t.averageSpeedMetersPerSecond,
+            t.averagePaceSecondsPerKm / 1000.0,
+            prefs.speedDisplayMode, prefs.paceUnit, prefs.distanceUnit)
         return buildString {
             append("Runs:            %d\n".format(t.runCount))
             append("Distance:        %s\n".format(dist(t.totalDistanceMeters)))
             append("Time:            %s\n".format(hms(t.totalElapsedSeconds)))
             append("Moving:          %s\n".format(hms(t.totalMovingSeconds)))
             append("Avg distance:    %s\n".format(dist(t.averageDistanceMeters)))
-            append("Avg pace:        %s %s\n".format(
-                units.paceText(t.averagePaceSecondsPerKm / 1000.0, prefs.paceUnit),
-                units.paceLabel(prefs.paceUnit)))
-            append("Avg speed:       %.1f %s\n".format(
-                units.speed(t.averageSpeedMetersPerSecond, prefs.distanceUnit),
-                units.speedLabel(prefs.distanceUnit)))
+            append("Avg %-12s %s\n".format("$primaryLabel:", avgPrimary))
             append("Longest run:     %s\n".format(dist(t.longestRunMeters)))
-            t.fastestRunPaceSecondsPerKm?.let {
-                append("Fastest run:     %s %s\n".format(
-                    units.paceText(it / 1000.0, prefs.paceUnit), units.paceLabel(prefs.paceUnit)))
+            t.fastestRunPaceSecondsPerKm?.let { spk ->
+                val secPerMeter = spk / 1000.0
+                val fastestSpeed = if (secPerMeter > 0) 1.0 / secPerMeter else 0.0
+                append("Fastest run:     %s\n".format(
+                    units.speedOrPaceText(
+                        fastestSpeed, secPerMeter,
+                        prefs.speedDisplayMode, prefs.paceUnit, prefs.distanceUnit)))
             }
             append("Avg weekly:      %s\n".format(dist(t.averageWeeklyDistanceMeters)))
             append("Avg monthly:     %s".format(dist(t.averageMonthlyDistanceMeters)))
@@ -214,13 +219,19 @@ class StatisticsActivity : AppCompatActivity() {
 
     private fun formatComparison(c: Comparison): String {
         fun pct(v: Double?): String = if (v == null) "n/a" else "%+.1f%%".format(v)
+        val prefs = dev.schrammel.personal_running_tracker.settings.TrackingPreferences(this)
+        val displayMode = prefs.speedDisplayMode
         return buildString {
             append("vs previous period\n")
             append("Distance: %+.1f km (%s)\n".format(c.absoluteDeltaDistanceMeters / 1000.0, pct(c.percentDeltaDistance)))
             append("Runs:     %+d (%s)\n".format(c.absoluteDeltaRuns, pct(c.percentDeltaRuns)))
             append("Time:     %+.0f min (%s)\n".format(c.absoluteDeltaSeconds / 60.0, pct(c.percentDeltaSeconds)))
-            c.percentDeltaPace?.let { append("Pace:     %s (negative = faster)\n".format(pct(it))) }
-            c.percentDeltaSpeed?.let { append("Speed:    %s".format(pct(it))) }
+            // Show only the primary metric delta the user prefers (PACE or SPEED).
+            if (displayMode == "SPEED") {
+                c.percentDeltaSpeed?.let { append("Speed:    %s\n".format(pct(it))) }
+            } else {
+                c.percentDeltaPace?.let { append("Pace:     %s (negative = faster)".format(pct(it))) }
+            }
         }
     }
 }

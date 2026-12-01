@@ -45,6 +45,10 @@ class SettingsActivity : AppCompatActivity() {
         choice("Pace unit", listOf("MIN_PER_KM", "MIN_PER_MILE"),
             { prefs.paceUnit }, { prefs.paceUnit = it },
             "Converts the pace display between min/km and min/mi.")
+        choice("Speed display mode", listOf("PACE", "SPEED"),
+            { prefs.speedDisplayMode }, { prefs.speedDisplayMode = it },
+            "Choose whether the primary live metric shows pace (min/km) or speed (km/h). " +
+                "Both are always available in the run summary and statistics.")
 
         section("Behaviour")
         switch("Automatic pause", { prefs.autoPauseEnabled }, { prefs.autoPauseEnabled = it },

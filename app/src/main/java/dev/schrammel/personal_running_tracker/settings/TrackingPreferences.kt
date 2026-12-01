@@ -15,6 +15,11 @@ class TrackingPreferences(context: Context) {
         get() = prefs.getString("pace_unit", "MIN_PER_KM") ?: "MIN_PER_KM"
         set(value) { prefs.edit().putString("pace_unit", value).apply() }
 
+    /** Primary speed display mode: "PACE" (min/km or min/mi) or "SPEED" (km/h or mph). */
+    var speedDisplayMode: String
+        get() = prefs.getString("speed_display_mode", "PACE") ?: "PACE"
+        set(value) { prefs.edit().putString("speed_display_mode", value).apply() }
+
     var trackingProfile: String
         get() {
             // Normalize legacy uppercase defaults to the canonical values used by the engine

@@ -37,4 +37,22 @@ class UnitsTest {
         assertEquals("5:00", Units.paceText(0.3, "MIN_PER_KM"))
         assertEquals("0:00", Units.paceText(-0.5, "MIN_PER_KM")) // negative clamps to 0:00
     }
+
+    @Test
+    fun `speedOrPaceText formats correctly in PACE mode`() {
+        // 5 min/km pace = 300 s/km = 0.3 s/m → "5:00 /km"
+        assertEquals("5:00 /km", Units.speedOrPaceText(3.333, 0.3, "PACE", "MIN_PER_KM", "KILOMETERS"))
+    }
+
+    @Test
+    fun `speedOrPaceText formats correctly in SPEED mode`() {
+        assertEquals("36.0 km/h", Units.speedOrPaceText(10.0, 0.3, "SPEED", "MIN_PER_KM", "KILOMETERS"))
+        assertEquals("22.4 mph", Units.speedOrPaceText(10.0, 0.3, "SPEED", "MIN_PER_MILE", "MILES"))
+    }
+
+    @Test
+    fun `primaryMetricLabel returns correct label`() {
+        assertEquals("PACE", Units.primaryMetricLabel("PACE"))
+        assertEquals("SPEED", Units.primaryMetricLabel("SPEED"))
+    }
 }

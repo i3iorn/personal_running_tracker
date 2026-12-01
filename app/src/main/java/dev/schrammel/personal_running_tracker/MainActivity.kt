@@ -86,8 +86,9 @@ class MainActivity : ComponentActivity() {
         val units = dev.schrammel.personal_running_tracker.domain.units.Units
         val elapsed = svc.currentElapsedMs()
         binding.elapsedText.text = formatElapsed(elapsed)
-        binding.distanceText.text = String.format(
-            "%.2f %s", units.distance(svc.currentDistanceMeters(), prefs.distanceUnit),
+        binding.distanceText.text = dev.schrammel.personal_running_tracker.domain.units.Units.formatLocale(
+            "%.2f %s",
+            units.distance(svc.currentDistanceMeters(), prefs.distanceUnit),
             units.distanceLabel(prefs.distanceUnit))
         val accuracy = svc.currentAccuracyMeters()
         val (speed, fromGps) = svc.currentSpeedInfo()
@@ -97,15 +98,21 @@ class MainActivity : ComponentActivity() {
         val paceReliable = speed != null && (!fromGps || accuracy == null || accuracy <= prefs.paceMaxAccuracyMeters)
         if (paceReliable && speed != null) {
             val secPerMeter = 1.0 / speed
-            binding.paceText.text = units.paceText(secPerMeter, prefs.paceUnit) + units.paceLabel(prefs.paceUnit)
-            binding.speedText.text = String.format("%.1f %s",
-                units.speed(speed, prefs.distanceUnit), units.speedLabel(prefs.distanceUnit))
+            binding.paceText.text = units.speedOrPaceText(
+                speed, secPerMeter, prefs.speedDisplayMode, prefs.paceUnit, prefs.distanceUnit
+            )
+            binding.speedText.text = dev.schrammel.personal_running_tracker.domain.units.Units.formatLocale(
+                "%.1f %s",
+                units.speed(speed, prefs.distanceUnit),
+                units.speedLabel(prefs.distanceUnit))
         } else {
-            binding.paceText.text = "--:--" + units.paceLabel(prefs.paceUnit)
-            binding.speedText.text = String.format("%.1f %s",
-                units.speed(speed ?: 0.0, prefs.distanceUnit), units.speedLabel(prefs.distanceUnit))
+            binding.paceText.text = "--:--"
+            binding.speedText.text = dev.schrammel.personal_running_tracker.domain.units.Units.formatLocale(
+                "%.1f %s",
+                units.speed(speed ?: 0.0, prefs.distanceUnit),
+                units.speedLabel(prefs.distanceUnit))
         }
-        binding.accuracyText.text = if (accuracy != null) "± %.0f m".format(accuracy) else "± -- m"
+        binding.accuracyText.text = if (accuracy != null) dev.schrammel.personal_running_tracker.domain.units.Units.formatLocale("± %.0f m", accuracy) else "± -- m"
         // Ultra mode (ultra #1): hide secondary metrics while running
         val ultra = prefs.ultraModeEnabled
         binding.labelPace.visibility = if (ultra) View.GONE else View.VISIBLE
@@ -150,7 +157,7 @@ class MainActivity : ComponentActivity() {
         val totalSeconds = ms / 1000
         val mins = totalSeconds / 60
         val secs = totalSeconds % 60
-        return String.format("%02d:%02d", mins, secs)
+        return dev.schrammel.personal_running_tracker.domain.units.Units.formatLocale("%02d:%02d", mins, secs)
     }
 
     private val locationPermissionLauncher = registerForActivityResult(
@@ -540,47 +547,48 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun showRunSummary(
-        run: dev.schrammel.personal_running_tracker.data.RunEntity,
-        diag: dev.schrammel.personal_running_tracker.data.RunDiagnostic?,
-    ) {
-        val prefs = TrackingPreferences(this)
-        val units = dev.schrammel.personal_running_tracker.domain.units.Units
-        val name = run.notes.lineSequence().firstOrNull { it.isNotBlank() }?.take(40) ?: "Run Summary"
-        val metricsText = buildString {
-            append("Distance: %.2f %s\n".format(
-                units.distance(run.distanceMeters, prefs.distanceUnit),
-                units.distanceLabel(prefs.distanceUnit)))
-            append("Duration: %s\n".format(units.durationText(run.elapsedDurationSeconds)))
-            append("Moving: %s\n".format(units.durationText(run.movingDurationSeconds)))
-            append("Paused: %s\n".format(units.durationText(run.pausedDurationSeconds)))
-            // Run/walk breakdown (ultra #5)
-            if (run.runningDurationSeconds > 0 || run.walkingDurationSeconds > 0) {
-                append("Running: %s\n".format(units.durationText(run.runningDurationSeconds)))
-                append("Walking: %s\n".format(units.durationText(run.walkingDurationSeconds)))
+            run: dev.schrammel.personal_running_tracker.data.RunEntity,
+            diag: dev.schrammel.personal_running_tracker.data.RunDiagnostic?,
+        ) {
+            val prefs = TrackingPreferences(this)
+            val units = dev.schrammel.personal_running_tracker.domain.units.Units
+            val name = run.notes.lineSequence().firstOrNull { it.isNotBlank() }?.take(40) ?: "Run Summary"
+            // Primary speed/pace metric respects the user's PACE/SPEED display setting.
+            val primaryLabel = units.primaryMetricLabel(prefs.speedDisplayMode)
+            val avgPrimary = units.speedOrPaceText(
+                run.averageSpeedMetersPerSecond,
+                run.averagePaceSecondsPerMeter,
+                prefs.speedDisplayMode, prefs.paceUnit, prefs.distanceUnit)
+            val metricsText = buildString {
+                append("Distance: %.2f %s\n".format(
+                    units.distance(run.distanceMeters, prefs.distanceUnit),
+                    units.distanceLabel(prefs.distanceUnit)))
+                append("Duration: %s\n".format(units.durationText(run.elapsedDurationSeconds)))
+                append("Moving: %s\n".format(units.durationText(run.movingDurationSeconds)))
+                append("Paused: %s\n".format(units.durationText(run.pausedDurationSeconds)))
+                // Run/walk breakdown (ultra #5)
+                if (run.runningDurationSeconds > 0 || run.walkingDurationSeconds > 0) {
+                    append("Running: %s\n".format(units.durationText(run.runningDurationSeconds)))
+                    append("Walking: %s\n".format(units.durationText(run.walkingDurationSeconds)))
+                }
+                append("Avg %-10s %s\n".format("$primaryLabel:", avgPrimary))
+                append("Steps: %d\n".format(run.stepCount))
+                if (run.elevationGainMeters > 0 || run.elevationLossMeters > 0) {
+                    append("Elevation: +%.0f m / −%.0f m\n".format(
+                        run.elevationGainMeters, run.elevationLossMeters))
+                }
+                if (diag != null) {
+                    append("\nBattery: %s%% used (start %s%%, end %s%%)\n".format(
+                        diag.batteryConsumedPercent.toString(),
+                        diag.batteryStartPercent?.toString() ?: "?",
+                        diag.batteryEndPercent?.toString() ?: "?"))
+                    append("GPS fixes: %d, sensor samples: %d\n".format(diag.gpsFixCount, diag.sensorFixCount))
+                    append("Raw GPS vs fused distance: %+.1f m\n".format(diag.fusedVsGpsDeltaMeters))
+                    append("Max GPS error: %.0f m (rating %s/5)".format(
+                        diag.maxAccuracyMeters ?: 0f,
+                        diag.accuracyRating?.toString() ?: "?"))
+                }
             }
-            append("Avg pace: %s %s\n".format(
-                units.paceText(run.averagePaceSecondsPerMeter, prefs.paceUnit),
-                units.paceLabel(prefs.paceUnit)))
-            append("Avg speed: %.1f %s\n".format(
-                units.speed(run.averageSpeedMetersPerSecond, prefs.distanceUnit),
-                units.speedLabel(prefs.distanceUnit)))
-            append("Steps: %d\n".format(run.stepCount))
-            if (run.elevationGainMeters > 0 || run.elevationLossMeters > 0) {
-                append("Elevation: +%.0f m / −%.0f m\n".format(
-                    run.elevationGainMeters, run.elevationLossMeters))
-            }
-            if (diag != null) {
-                append("\nBattery: %s%% used (start %s%%, end %s%%)\n".format(
-                    diag.batteryConsumedPercent.toString(),
-                    diag.batteryStartPercent?.toString() ?: "?",
-                    diag.batteryEndPercent?.toString() ?: "?"))
-                append("GPS fixes: %d, sensor samples: %d\n".format(diag.gpsFixCount, diag.sensorFixCount))
-                append("Raw GPS vs fused distance: %+.1f m\n".format(diag.fusedVsGpsDeltaMeters))
-                append("Max GPS error: %.0f m (rating %s/5)".format(
-                    diag.maxAccuracyMeters ?: 0f,
-                    diag.accuracyRating?.toString() ?: "?"))
-            }
-        }
         // Strava-style save sheet: metrics + editable run name
         val container = android.widget.LinearLayout(this).apply {
             orientation = android.widget.LinearLayout.VERTICAL

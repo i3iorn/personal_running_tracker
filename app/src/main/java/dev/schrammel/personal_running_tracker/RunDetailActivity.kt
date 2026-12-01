@@ -93,15 +93,19 @@ class RunDetailActivity : AppCompatActivity() {
                 val prefs = dev.schrammel.personal_running_tracker.settings.TrackingPreferences(this@RunDetailActivity)
                 val units = dev.schrammel.personal_running_tracker.domain.units.Units
                 val name = run.notes.lineSequence().firstOrNull { it.isNotBlank() }?.take(30) ?: "Run ${run.id}"
+                // Primary speed/pace metric respects the user's PACE/SPEED display setting.
+                val primaryLabel = units.primaryMetricLabel(prefs.speedDisplayMode)
+                val avgPrimary = units.speedOrPaceText(
+                    it.averageSpeedMetersPerSecond,
+                    it.averagePaceSecondsPerMeter,
+                    prefs.speedDisplayMode, prefs.paceUnit, prefs.distanceUnit)
                 findViewById<TextView>(R.id.detailTitle).text = name
                 statsText.text = String.format(
-                    "%.2f %s  •  %s  •  %.1f %s",
+                    "%.2f %s  •  %s  •  %s",
                     units.distance(run.distanceMeters, prefs.distanceUnit),
                     units.distanceLabel(prefs.distanceUnit),
                     units.durationText(it.elapsedDurationSeconds),
-                    units.speed(it.averageSpeedMetersPerSecond, prefs.distanceUnit),
-                    units.speedLabel(prefs.distanceUnit),
-                )
+                    avgPrimary)
             }
             splitsText.text = if (splits.isEmpty()) "No splits recorded" else {
                 val prefs = dev.schrammel.personal_running_tracker.settings.TrackingPreferences(this@RunDetailActivity)

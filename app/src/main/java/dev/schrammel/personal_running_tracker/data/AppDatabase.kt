@@ -48,6 +48,8 @@ abstract class AppDatabase : RoomDatabase() {
             )
                 .addMigrations(MIGRATION_4_5)
                 .fallbackToDestructiveMigration()
+                // NOTE: Schema bumps (e.g. v6) WIPE user data via destructive migration.
+                // Prefer adding new state to TrackingPreferences instead of new Room columns.
                 .build()
         }
 
