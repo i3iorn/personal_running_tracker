@@ -229,7 +229,7 @@ class SettingsActivity : AppCompatActivity() {
             }
 
             val chevron = TextView(this).apply {
-                text = "▼"
+                text = "▶"
                 textSize = 16f
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -241,7 +241,7 @@ class SettingsActivity : AppCompatActivity() {
 
             val content = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
-                visibility = View.VISIBLE
+                visibility = View.GONE
             }
 
             section.addView(header)
