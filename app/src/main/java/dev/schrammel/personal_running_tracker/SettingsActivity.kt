@@ -1,9 +1,11 @@
 package dev.schrammel.personal_running_tracker
 
 import android.os.Bundle
+import android.view.View
 import android.widget.ArrayAdapter
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.Spinner
 import android.widget.TextView
@@ -22,13 +24,17 @@ class SettingsActivity : AppCompatActivity() {
 
     private lateinit var prefs: TrackingPreferences
     private lateinit var container: LinearLayout
+    private lateinit var scrollView: ScrollView
+    private val sectionViews = mutableListOf<View>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_settings)
         prefs = TrackingPreferences(this)
         container = findViewById(R.id.settingsContainer)
+        scrollView = findViewById(R.id.settingsScroll)
         buildAll()
+        setupDrawerTabs()
     }
 
     private fun buildAll() {
@@ -198,18 +204,40 @@ class SettingsActivity : AppCompatActivity() {
             "Amber band boundary; worse errors draw red.")
 
         section("About")
-        label("Personal Running Tracker v0.2.2\nOffline-first, sensor-assisted GPS tracking.\nAll data stays on this device.")
+        label("Personal Running Tracker v0.2.4\nOffline-first, sensor-assisted GPS tracking.\nAll data stays on this device.")
     }
 
     // ---- builder helpers ----
 
+    /** Adds a bold section header and remembers it so the drawer bar can jump to it. */
     private fun section(title: String) {
-        container.addView(TextView(this).apply {
+        val view = TextView(this).apply {
             text = title
             textSize = 15f
             setPadding(0, 28, 0, 6)
             setTypeface(typeface, android.graphics.Typeface.BOLD)
-        })
+        }
+        container.addView(view)
+        sectionViews.add(view)
+    }
+
+    /** Builds the horizontal category drawer from the recorded section headers. */
+    private fun setupDrawerTabs() {
+        val tabs = findViewById<LinearLayout>(R.id.settingsTabs) ?: return
+        for (section in sectionViews) {
+            val title = (section as? TextView)?.text?.toString()?.trim().orEmpty()
+            if (title.isEmpty()) continue
+            tabs.addView(TextView(this).apply {
+                text = title.take(16) // keep the tab short, full text is the header itself
+                textSize = 13f
+                setPadding(28, 12, 28, 12)
+                setOnClickListener {
+                    scrollView.post {
+                        scrollView.smoothScrollTo(0, section.top)
+                    }
+                }
+            })
+        }
     }
 
     private fun label(text: String) {
@@ -290,7 +318,8 @@ class SettingsActivity : AppCompatActivity() {
             setPadding(0, 14, 0, 2)
         }
         val hintView = TextView(this).apply {
-            text = java.lang.String.format(java.util.Locale.US, "range %.4g–%.4g %s · default %.4g %s", minVal, maxVal, unit, defaultValue, unit)
+            text = java.lang.String.format(java.util.Locale.US, "range %s–%s %s · default %s %s",
+                fmtNum(minVal), fmtNum(maxVal), unit, fmtNum(defaultValue), unit)
             textSize = 12f
             setTextColor(resources.getColor(R.color.rt_on_surface_variant, theme))
         }
@@ -326,12 +355,21 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private fun Double.snap(): Double {
-        val decimals = if (this < 1.0) 2 else if (this == this.toLong().toDouble()) 0 else 1
+        // Integer-valued values (e.g. 5.0) render as whole numbers;
+        // fractional-only values (e.g. 0.3) keep one decimal place.
+        val decimals = if (this == this.toLong().toDouble()) 0 else if (this < 1.0) 2 else 1
         return java.lang.String.format(java.util.Locale.US, "%.${decimals}f", this).toDouble()
     }
 
-    private fun formatValue(value: Double, step: Double): String {
-        val decimals = if (step < 0.1) 2 else if (step == step.toLong().toDouble()) 0 else 1
+    internal fun formatValue(value: Double, step: Double): String {
+        // Integer-valued values (e.g. 5.0) render as whole numbers;
+        // fractional-only values (e.g. 0.3) keep one decimal place.
+        val decimals = if (value == value.toLong().toDouble()) 0 else if (value < 1.0) 2 else 1
         return java.lang.String.format(java.util.Locale.US, "%.${decimals}f", value)
     }
+
+    /** Render a number without needless decimals (5.0 -> "5", 0.3 -> "0.3"). */
+    internal fun fmtNum(n: Double): String =
+        if (n == n.toLong().toDouble()) java.lang.String.format(java.util.Locale.US, "%.0f", n)
+        else java.lang.String.format(java.util.Locale.US, "%.1f", n)
 }

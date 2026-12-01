@@ -15,7 +15,24 @@
         android:textSize="20sp"
         android:textStyle="bold" />
 
+    <!-- Drawer bar: tap a category to jump to that section without scrolling. -->
+    <HorizontalScrollView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:paddingStart="8dp"
+        android:paddingEnd="8dp"
+        android:background="@color/rt_surface"
+        android:scrollbars="none">
+
+        <LinearLayout
+            android:id="@+id/settingsTabs"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal" />
+    </HorizontalScrollView>
+
     <ScrollView
+        android:id="@+id/settingsScroll"
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1">
