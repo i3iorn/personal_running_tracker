@@ -25,7 +25,7 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var prefs: TrackingPreferences
     private lateinit var container: LinearLayout
     private lateinit var scrollView: ScrollView
-    private val sectionViews = mutableListOf<View>()
+    private var currentSectionContent: LinearLayout? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -34,7 +34,6 @@ class SettingsActivity : AppCompatActivity() {
         container = findViewById(R.id.settingsContainer)
         scrollView = findViewById(R.id.settingsScroll)
         buildAll()
-        setupDrawerTabs()
     }
 
     private fun buildAll() {
@@ -209,36 +208,54 @@ class SettingsActivity : AppCompatActivity() {
 
     // ---- builder helpers ----
 
-    /** Adds a bold section header and remembers it so the drawer bar can jump to it. */
-    private fun section(title: String) {
-        val view = TextView(this).apply {
-            text = title
-            textSize = 15f
-            setPadding(0, 28, 0, 6)
-            setTypeface(typeface, android.graphics.Typeface.BOLD)
-        }
-        container.addView(view)
-        sectionViews.add(view)
-    }
+        /** Creates a collapsible section card with header + content area. */
+        private fun section(title: String) {
+            val section = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(0, 16, 0, 0)
+            }
 
-    /** Builds the horizontal category drawer from the recorded section headers. */
-    private fun setupDrawerTabs() {
-        val tabs = findViewById<LinearLayout>(R.id.settingsTabs) ?: return
-        for (section in sectionViews) {
-            val title = (section as? TextView)?.text?.toString()?.trim().orEmpty()
-            if (title.isEmpty()) continue
-            tabs.addView(TextView(this).apply {
-                text = title.take(16) // keep the tab short, full text is the header itself
-                textSize = 13f
-                setPadding(28, 12, 28, 12)
-                setOnClickListener {
-                    scrollView.post {
-                        scrollView.smoothScrollTo(0, section.top)
-                    }
-                }
-            })
+            val header = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                setPadding(0, 14, 0, 14)
+                gravity = android.view.Gravity.CENTER_VERTICAL
+            }
+
+            val titleView = TextView(this).apply {
+                text = title
+                textSize = 16f
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            }
+
+            val chevron = TextView(this).apply {
+                text = "▼"
+                textSize = 16f
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT)
+            }
+
+            header.addView(titleView)
+            header.addView(chevron)
+
+            val content = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                visibility = View.VISIBLE
+            }
+
+            section.addView(header)
+            section.addView(content)
+            container.addView(section)
+
+            currentSectionContent = content
+
+            header.setOnClickListener {
+                val expanded = content.visibility == View.VISIBLE
+                content.visibility = if (expanded) View.GONE else View.VISIBLE
+                chevron.text = if (expanded) "▶" else "▼"
+            }
         }
-    }
 
     private fun label(text: String) {
         container.addView(TextView(this).apply {
