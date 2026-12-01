@@ -152,4 +152,31 @@ class SettingsActivityInteractionTest {
         assertTrue("map reliable valid", prefs.mapReliableMeters in 1f..500f)
         assertTrue("map assisted valid", prefs.mapAssistedMeters in 1f..500f)
     }
+
+    @Test
+    fun `sections start collapsed and headers toggle their content`() {
+        val root = container()
+        assertTrue("At least two sections expected", root.childCount >= 2)
+
+        // Regression: controls must live inside the section content, not the root,
+        // otherwise collapsing a section has no visible effect.
+        for (i in 0 until root.childCount) {
+            val section = root.getChildAt(i) as? ViewGroup ?: continue
+            if (section.childCount < 2) continue
+            val header = section.getChildAt(0)
+            val content = section.getChildAt(1)
+            assertTrue("Section $i content starts collapsed", content.visibility == View.GONE)
+        }
+
+        val first = root.getChildAt(0) as ViewGroup
+        val header = first.getChildAt(0)
+        val content = first.getChildAt(1)
+
+        header.performClick()
+        assertTrue("Header click expands section", content.visibility == View.VISIBLE)
+        assertTrue("Section must contain controls after expansion", (content as ViewGroup).childCount > 0)
+
+        header.performClick()
+        assertTrue("Second header click collapses section", content.visibility == View.GONE)
+    }
 }

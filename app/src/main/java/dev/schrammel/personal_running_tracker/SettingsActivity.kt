@@ -257,8 +257,12 @@ class SettingsActivity : AppCompatActivity() {
             }
         }
 
+    /** The container that receives controls: the current section's content area. */
+    private fun content(): LinearLayout =
+        currentSectionContent ?: throw IllegalStateException("section() must be called before adding controls")
+
     private fun label(text: String) {
-        container.addView(TextView(this).apply {
+        content().addView(TextView(this).apply {
             this.text = text
             textSize = 14f
             setPadding(0, 10, 0, 0)
@@ -282,8 +286,8 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private fun choice(labelText: String, options: List<String>, get: () -> String, set: (String) -> Unit, help: String? = null) {
-        container.addView(labelView(labelText, help))
-        container.addView(Spinner(this).apply {
+        content().addView(labelView(labelText, help))
+        content().addView(Spinner(this).apply {
             adapter = ArrayAdapter(this@SettingsActivity,
                 android.R.layout.simple_spinner_dropdown_item, options)
             setSelection(options.indexOf(get()).coerceAtLeast(0))
@@ -297,16 +301,16 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private fun switch(labelText: String, get: () -> Boolean, set: (Boolean) -> Unit, help: String? = null) {
-        container.addView(labelView(labelText, help))
-        container.addView(SwitchMaterial(this).apply {
+        content().addView(labelView(labelText, help))
+        content().addView(SwitchMaterial(this).apply {
             isChecked = get()
             setOnCheckedChangeListener { _, checked -> set(checked) }
         })
     }
 
     private fun seek(labelText: String, min: Int, max: Int, get: () -> Int, set: (Int) -> Unit, help: String? = null) {
-        container.addView(labelView(labelText, help))
-        container.addView(SeekBar(this).apply {
+        content().addView(labelView(labelText, help))
+        content().addView(SeekBar(this).apply {
             this.max = max - min
             progress = (get() - min).coerceIn(0, this.max)
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
@@ -357,15 +361,15 @@ class SettingsActivity : AppCompatActivity() {
                 override fun onStopTrackingTouch(b: SeekBar?) {}
             })
         }
-        container.addView(labelView(labelText, help))
-        container.addView(valueView)
-        container.addView(bar)
-        container.addView(hintView)
+        content().addView(labelView(labelText, help))
+        content().addView(valueView)
+        content().addView(bar)
+        content().addView(hintView)
     }
 
     private fun text(labelText: String, get: () -> String, set: (String) -> Unit, help: String? = null) {
-        container.addView(labelView(labelText, help))
-        container.addView(EditText(this).apply {
+        content().addView(labelView(labelText, help))
+        content().addView(EditText(this).apply {
             setText(get())
             setOnFocusChangeListener { _, hasFocus -> if (!hasFocus) set(text.toString()) }
         })
