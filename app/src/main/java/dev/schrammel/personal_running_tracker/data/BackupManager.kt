@@ -1,115 +1,258 @@
 package dev.schrammel.personal_running_tracker.data
 
 import android.content.Context
-import android.database.sqlite.SQLiteDatabase
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.util.UUID
 import java.util.zip.ZipEntry
+import java.util.zip.ZipFile
 import java.util.zip.ZipOutputStream
-import java.util.zip.ZipInputStream
 
-class BackupManager(private val context: Context) {
-
-    private val dbFile: File = context.getDatabasePath("personal_running_tracker.db")
-    private val backupDir: File = File(context.getExternalFilesDir(null), "export/backups")
+class BackupManager(
+    private val context: Context,
+    private val passphraseProvider: (Context) -> ByteArray = DatabaseKeyManager::getPassphrase,
+    private val passphraseInstaller: (Context, ByteArray) -> Unit = DatabaseKeyManager::installPassphrase,
+    private val databaseValidator: (File, ByteArray) -> Boolean = DatabaseEncryption::canOpenEncryptedDatabase,
+    private val databaseMigrator: (File, ByteArray) -> Unit = DatabaseEncryption::encryptRestoredDatabase,
+    private val archiveProtector: BackupArchiveProtector = PasswordProtectedArchive,
+) {
+    private val dbFile = context.getDatabasePath(DATABASE_NAME)
+    private val backupDir = File(context.noBackupFilesDir, "exports/backups")
 
     init {
-        if (!backupDir.exists()) {
-            backupDir.mkdirs()
-        }
+        check(backupDir.exists() || backupDir.mkdirs()) { "Could not create the private backup directory." }
     }
 
-    fun createBackup(): File {
-        val timestamp = java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US).format(java.util.Date())
-        val backupFile = File(backupDir, "backup_${timestamp}.zip")
-
-        val zipOut = ZipOutputStream(FileOutputStream(backupFile))
+    /** Creates an authenticated, password-protected backup in app-private storage. */
+    fun createBackup(password: String): File {
+        val timestamp = java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US)
+            .format(java.util.Date())
+        val backupFile = File(backupDir, "backup_${timestamp}_${UUID.randomUUID()}.prtbackup")
+        val passphrase = passphraseProvider(context)
         try {
-            // Room keeps -wal/-shm sidecars; back them up too or recent writes may be lost.
-            for (suffix in listOf("", "-wal", "-shm")) {
-                val f = File(dbFile.parentFile, dbFile.name + suffix)
-                if (f.exists()) {
-                    zipOut.putNextEntry(ZipEntry(dbFile.name + suffix))
-                    val dbIn = FileInputStream(f)
-                    dbIn.copyTo(zipOut)
-                    dbIn.close()
-                    zipOut.closeEntry()
+            archiveProtector.write(backupFile, password) { zip ->
+                check(dbFile.isFile) { "The running history database does not exist." }
+                for (suffix in listOf("", "-wal", "-shm", "-journal")) {
+                    val file = File(dbFile.parentFile, dbFile.name + suffix)
+                    if (file.isFile) addFile(zip, file, file.name)
                 }
-            }
-            // Shared preferences (settings + tuning knobs)
-            val prefsDir = File(context.applicationInfo.dataDir, "shared_prefs")
-            prefsDir.listFiles()?.forEach { prefs ->
-                zipOut.putNextEntry(ZipEntry("prefs/${prefs.name}"))
-                FileInputStream(prefs).use { it.copyTo(zipOut) }
-                zipOut.closeEntry()
-            }
 
-            zipOut.putNextEntry(ZipEntry("manifest.json"))
-            val manifest = createManifest()
-            zipOut.write(manifest.toByteArray())
-            zipOut.closeEntry()
+                // This key is protected by the outer backup password and re-wrapped by
+                // the receiving device's Android Keystore when the backup is restored.
+                zip.putNextEntry(ZipEntry(KEY_ENTRY))
+                zip.write(passphrase)
+                zip.closeEntry()
+                passphrase.fill(0)
+
+                val prefsDir = File(context.applicationInfo.dataDir, "shared_prefs")
+                prefsDir.listFiles()?.filter { it.isFile && it.extension == "xml" && it.name != KEY_PREFS_FILE }
+                    ?.sortedBy { it.name }
+                    ?.forEach { addFile(zip, it, "prefs/${it.name}") }
+
+                zip.putNextEntry(ZipEntry(MANIFEST_ENTRY))
+                zip.write(createManifest().toByteArray(Charsets.UTF_8))
+                zip.closeEntry()
+            }
         } finally {
-            zipOut.close()
+            passphrase.fill(0)
         }
-
         return backupFile
     }
 
-    fun restoreBackup(backupFile: File): Boolean {
-        if (!backupFile.exists()) return false
+    /** Replaces local state only after password authentication, archive validation, and DB validation. */
+    fun restoreBackup(backupFile: File, password: String? = null): Boolean {
+        if (!backupFile.isFile) return false
+        val encryptedArchive = PasswordProtectedArchive.isEncryptedArchive(backupFile)
+        if (encryptedArchive && password == null) return false
+        val stage = File(context.cacheDir, "restore-${UUID.randomUUID()}")
+        val decryptedZip = File(context.cacheDir, "restore-${UUID.randomUUID()}.zip")
+        if (!stage.mkdirs()) return false
 
-        try {
-            // Close the Room singleton so the files can be replaced safely.
-            AppDatabase.closeInstance()
-            val zipIn = ZipInputStream(FileInputStream(backupFile))
-            var entry = zipIn.nextEntry
-            while (entry != null) {
-                if (entry.name == dbFile.name || entry.name.startsWith(dbFile.name + "-")) {
-                    val target = safeTarget(File(dbFile.parentFile, entry.name), dbFile.parentFile)
-                        ?: throw SecurityException("Blocked path traversal in backup: ${entry.name}")
-                    val dbOut = FileOutputStream(target)
-                    zipIn.copyTo(dbOut)
-                    dbOut.close()
-                } else if (entry.name.startsWith("prefs/")) {
-                    val prefsDir = File(context.applicationInfo.dataDir, "shared_prefs")
-                    prefsDir.mkdirs()
-                    val target = safeTarget(
-                        File(prefsDir, entry.name.removePrefix("prefs/")), prefsDir)
-                        ?: throw SecurityException("Blocked path traversal in backup: ${entry.name}")
-                    val out = FileOutputStream(target)
-                    zipIn.copyTo(out)
-                    out.close()
-                }
-                entry = zipIn.nextEntry
+        return try {
+            if (encryptedArchive) {
+                archiveProtector.decryptToZip(backupFile, requireNotNull(password), decryptedZip)
+            } else {
+                backupFile.copyTo(decryptedZip, overwrite = true)
             }
-            zipIn.close()
-            return true
+            val stagedFiles = extractAndValidate(decryptedZip, stage, allowLegacy = !encryptedArchive)
+            val database = stagedFiles[DATABASE_NAME] ?: return false
+            val keyFile = stagedFiles[KEY_ENTRY]
+            val passphrase = if (keyFile != null) {
+                keyFile.readBytes()
+            } else {
+                require(!encryptedArchive) { "Encrypted backup is missing its database key." }
+                passphraseProvider(context).also { databaseMigrator(database, it) }
+            }
+            try {
+                if (!databaseValidator(database, passphrase)) return false
+                installStagedFiles(stagedFiles, passphrase, stage)
+            } finally {
+                passphrase.fill(0)
+            }
+            true
         } catch (_: Exception) {
-            return false
+            false
+        } finally {
+            decryptedZip.delete()
+            stage.deleteRecursively()
         }
     }
 
-    fun listBackups(): List<File> {
-        if (!backupDir.exists()) return emptyList()
-        return backupDir.listFiles()?.filter { it.name.endsWith(".zip") }?.sortedByDescending { it.lastModified() }?.toList() ?: emptyList()
+    fun listBackups(): List<File> = backupDir.listFiles()
+        ?.filter { it.isFile && it.extension == "prtbackup" }
+        ?.sortedByDescending { it.lastModified() }
+        .orEmpty()
+
+    private fun extractAndValidate(zipFile: File, stage: File, allowLegacy: Boolean): Map<String, File> {
+        val result = linkedMapOf<String, File>()
+        var totalBytes = 0L
+        var entryCount = 0
+        var sawManifest = false
+        var legacyManifest = false
+        val seenEntries = mutableSetOf<String>()
+        ZipFile(zipFile).use { zip ->
+            val entries = zip.entries()
+            while (entries.hasMoreElements()) {
+                val entry = entries.nextElement()
+                entryCount++
+                require(entryCount <= MAX_ENTRY_COUNT) { "Backup contains too many files." }
+                require(!entry.isDirectory) { "Backup contains an unexpected directory entry." }
+                require(seenEntries.add(entry.name)) { "Backup contains duplicate entries." }
+
+                if (entry.name == MANIFEST_ENTRY) {
+                    require(entry.size in 1..16_384) { "Backup manifest is too large." }
+                    val manifest = zip.getInputStream(entry).bufferedReader(Charsets.UTF_8).use { it.readText() }
+                    require(manifest.contains(APP_NAME)) { "Unsupported backup manifest." }
+                    val current = manifest.contains("\"formatVersion\": 2")
+                    legacyManifest = !current && manifest.contains("\"version\": \"1.0\"")
+                    require(current || (allowLegacy && legacyManifest)) { "Unsupported backup manifest." }
+                    sawManifest = true
+                    continue
+                }
+
+                val stagedName = when {
+                    entry.name == KEY_ENTRY -> KEY_ENTRY
+                    entry.name in DATABASE_ENTRIES -> entry.name
+                    entry.name.startsWith("prefs/") -> {
+                        val fileName = entry.name.removePrefix("prefs/")
+                        require(fileName.isNotBlank() && '/' !in fileName && '\\' !in fileName && fileName.endsWith(".xml")) {
+                            "Backup contains an invalid preference path."
+                        }
+                        entry.name
+                    }
+                    else -> throw IllegalArgumentException("Backup contains an unsupported file.")
+                }
+                val target = safeTarget(File(stage, stagedName), stage)
+                    ?: throw SecurityException("Blocked path traversal in backup.")
+                target.parentFile?.let { require(it.exists() || it.mkdirs()) { "Could not stage backup contents." } }
+                val bytes = zip.getInputStream(entry).use { input ->
+                    FileOutputStream(target).use { output ->
+                        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                        var entryBytes = 0L
+                        while (true) {
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            entryBytes += count
+                            totalBytes += count
+                            require(entryBytes <= MAX_ENTRY_BYTES && totalBytes <= MAX_ARCHIVE_BYTES) {
+                                "Backup expands beyond the supported size limit."
+                            }
+                            output.write(buffer, 0, count)
+                        }
+                        entryBytes
+                    }
+                }
+                if (stagedName == KEY_ENTRY) require(bytes in 16..256) { "Invalid database key material." }
+                result[stagedName] = target
+            }
+        }
+        require(sawManifest) { "Backup manifest is missing." }
+        require(result.containsKey(DATABASE_NAME)) { "Backup database is missing." }
+        require(result.containsKey(KEY_ENTRY) || (allowLegacy && legacyManifest)) { "Backup key material is missing." }
+        return result
     }
 
-    /** Zip-slip guard: the resolved target must stay inside the base directory. */
+    fun isPasswordProtectedBackup(file: File): Boolean =
+        PasswordProtectedArchive.isEncryptedArchive(file)
+
+    private fun installStagedFiles(staged: Map<String, File>, passphrase: ByteArray, stage: File) {
+        AppDatabase.closeInstance()
+        val prefsDir = File(context.applicationInfo.dataDir, "shared_prefs")
+        require(prefsDir.exists() || prefsDir.mkdirs()) { "Could not open application preferences." }
+        val keyPrefs = File(prefsDir, KEY_PREFS_FILE)
+        val oldKey = runCatching { passphraseProvider(context) }.getOrNull()
+        val existingPrefs = prefsDir.listFiles()?.filter {
+            it.isFile && it.extension == "xml" && it.name != KEY_PREFS_FILE
+        }.orEmpty()
+        val stagedPrefs = staged.filterKeys { it.startsWith("prefs/") }
+        val dbTargets = DATABASE_ENTRIES.map { File(dbFile.parentFile, it) }
+        val prefsTargets = (existingPrefs + stagedPrefs.keys.map { File(prefsDir, it.removePrefix("prefs/")) }).distinct()
+        val targets = (dbTargets + prefsTargets + keyPrefs).distinct()
+        val rollbackDir = File(stage, "rollback").apply { check(mkdirs()) }
+        val existingTargets = targets.filter { it.exists() }.associateWith { target ->
+            val snapshot = File(rollbackDir, UUID.randomUUID().toString())
+            target.copyTo(snapshot, overwrite = true)
+            snapshot
+        }
+
+        try {
+            dbTargets.forEach { if (it.exists()) check(it.delete()) { "Could not replace the current database." } }
+            staged.filterKeys { it in DATABASE_ENTRIES }.forEach { (name, source) ->
+                source.copyTo(File(dbFile.parentFile, name), overwrite = true)
+            }
+
+            existingPrefs.forEach { if (it.exists()) check(it.delete()) { "Could not replace application preferences." } }
+            stagedPrefs.forEach { (name, source) ->
+                source.copyTo(File(prefsDir, name.removePrefix("prefs/")), overwrite = true)
+            }
+            passphraseInstaller(context, passphrase)
+            AppDatabase.closeInstance()
+        } catch (error: Exception) {
+            targets.forEach { it.delete() }
+            existingTargets.forEach { (target, snapshot) -> snapshot.copyTo(target, overwrite = true) }
+            oldKey?.let { runCatching { passphraseInstaller(context, it) } }
+            oldKey?.fill(0)
+            throw error
+        }
+        oldKey?.fill(0)
+    }
+
+    private fun addFile(zip: ZipOutputStream, file: File, entryName: String) {
+        zip.putNextEntry(ZipEntry(entryName))
+        FileInputStream(file).use { it.copyTo(zip) }
+        zip.closeEntry()
+    }
+
     private fun safeTarget(candidate: File, baseDir: File): File? {
         val canonicalBase = baseDir.canonicalFile
         val canonical = candidate.canonicalFile
-        return if (canonical.path.startsWith(canonicalBase.path + File.separator) ||
-            canonical.path == canonicalBase.path
-        ) canonical else null
+        return canonical.takeIf {
+            it.path.startsWith(canonicalBase.path + File.separator) && it.path != canonicalBase.path
+        }
     }
 
-    private fun createManifest(): String {
-        return """{
-    |  "app": "Personal Running Tracker",
-    |  "version": "1.0",
-    |  "timestamp": ${System.currentTimeMillis()},
-    |  "databaseVersion": 1
-    |}""".trimMargin()
+    private fun createManifest(): String = """{
+        |  "app": "$APP_NAME",
+        |  "formatVersion": 2,
+        |  "createdAt": ${System.currentTimeMillis()},
+        |  "databaseVersion": 5
+        |}""".trimMargin()
+
+    private companion object {
+        const val APP_NAME = "Personal Running Tracker"
+        const val DATABASE_NAME = "personal_running_tracker.db"
+        const val MANIFEST_ENTRY = "manifest.json"
+        const val KEY_ENTRY = "database-key.bin"
+        const val KEY_PREFS_FILE = "database_key_material.xml"
+        const val MAX_ENTRY_COUNT = 10_000
+        const val MAX_ENTRY_BYTES = 1_000_000_000L
+        const val MAX_ARCHIVE_BYTES = 2_000_000_000L
+        val DATABASE_ENTRIES = setOf(
+            DATABASE_NAME,
+            "$DATABASE_NAME-wal",
+            "$DATABASE_NAME-shm",
+            "$DATABASE_NAME-journal",
+        )
     }
 }

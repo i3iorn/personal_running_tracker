@@ -109,6 +109,45 @@ internal object DatabaseEncryption {
         false
     }
 
+    fun canOpenEncryptedDatabase(file: File, passphrase: ByteArray): Boolean =
+        canOpen(file, passphrase)
+
+    /** Encrypts a plaintext or prior shared-key database extracted from a legacy backup. */
+    fun encryptRestoredDatabase(database: File, targetKey: ByteArray) {
+        if (canOpen(database, targetKey)) return
+        val sourceKey = when {
+            isPlaintext(database) -> {
+                checkpointPlaintextDatabase(database)
+                ByteArray(0)
+            }
+            canOpen(database, LEGACY_PASSPHRASE.toByteArray(StandardCharsets.UTF_8)) ->
+                LEGACY_PASSPHRASE.toByteArray(StandardCharsets.UTF_8)
+            else -> throw IllegalStateException("The backup database is not a supported SQLite database.")
+        }
+        val temp = File(database.parentFile, database.name + TEMP_SUFFIX)
+        val original = File(database.parentFile, database.name + ".pre-encryption")
+        check(!original.exists()) { "A prior staged database copy already exists." }
+        temp.delete()
+        try {
+            exportEncryptedCopy(database, temp, sourceKey, targetKey)
+            check(canOpen(temp, targetKey)) { "The restored encrypted database could not be verified." }
+            check(database.renameTo(original)) { "Could not preserve the staged database during encryption." }
+            if (!temp.renameTo(database)) {
+                original.renameTo(database)
+                error("Could not install the encrypted restored database.")
+            }
+            check(canOpen(database, targetKey)) { "The installed encrypted database could not be verified." }
+            original.delete()
+            deleteSidecars(database)
+        } catch (error: Exception) {
+            temp.delete()
+            if (!database.exists() && original.exists()) original.renameTo(database)
+            throw error
+        } finally {
+            sourceKey.fill(0)
+        }
+    }
+
     private fun isPlaintext(file: File): Boolean {
         val header = ByteArray(SQLITE_HEADER.size)
         FileInputStream(file).use { input ->

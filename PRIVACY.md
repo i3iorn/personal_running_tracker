@@ -18,7 +18,7 @@ No personal data is collected, transmitted, or stored remotely. All data generat
 - Existing plaintext databases are encrypted in place through a verified copy; the plaintext source is retained until Room opens the encrypted database successfully.
 - Database path: `personal_running_tracker.db` in the app's private data directory.
 - Backup is disabled (`android:allowBackup="false"`).
-- Exported GPX/backup files are written to app-private external storage only; the user controls where they go.
+- Password-protected backups are created in app-private storage and copied to a user-selected destination through Android's document picker. CSV and GPX exports are written to a folder the user selects through the system document picker.
 
 ## Permissions
 

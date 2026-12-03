@@ -14,11 +14,14 @@ import android.os.Looper
 import android.view.View
 import android.widget.ArrayAdapter
 import android.widget.Button
+import android.widget.EditText
+import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.documentfile.provider.DocumentFile
 import android.app.Application
 import androidx.lifecycle.lifecycleScope
 import dev.schrammel.personal_running_tracker.data.AppDatabase
@@ -29,6 +32,7 @@ import dev.schrammel.personal_running_tracker.data.GpxImporter
 import dev.schrammel.personal_running_tracker.data.RunRepository
 import dev.schrammel.personal_running_tracker.data.toEntity
 import dev.schrammel.personal_running_tracker.data.toObservation
+import dev.schrammel.personal_running_tracker.data.toRecord
 import kotlinx.coroutines.flow.first
 import dev.schrammel.personal_running_tracker.databinding.ActivityMainBinding
 import dev.schrammel.personal_running_tracker.settings.TrackingPreferences
@@ -37,6 +41,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import java.io.File
 
 class MainActivity : ComponentActivity() {
     private lateinit var binding: ActivityMainBinding
@@ -44,6 +49,40 @@ class MainActivity : ComponentActivity() {
 
     private var trackingService: TrackingService? = null
     private var bound = false
+    private var pendingBackupFile: File? = null
+
+    private val exportFolderPicker = registerForActivityResult(
+        ActivityResultContracts.OpenDocumentTree(),
+    ) { uri -> if (uri != null) exportDataTo(uri) }
+
+    private val backupDestinationPicker = registerForActivityResult(
+        ActivityResultContracts.CreateDocument("application/octet-stream"),
+    ) { uri ->
+        val source = pendingBackupFile
+        pendingBackupFile = null
+        if (uri == null || source == null) {
+            source?.delete()
+            return@registerForActivityResult
+        }
+        lifecycleScope.launch(Dispatchers.IO) {
+            try {
+                contentResolver.openOutputStream(uri, "w")?.use { output ->
+                    source.inputStream().use { input -> input.copyTo(output) }
+                } ?: throw IllegalStateException("The selected destination could not be opened.")
+                source.delete()
+                runOnUiThread { binding.statusText.text = "Encrypted backup saved." }
+            } catch (error: Exception) {
+                source.delete()
+                runOnUiThread { binding.statusText.text = "Backup save failed: ${error.message}" }
+            }
+        }
+    }
+
+    private val backupSourcePicker = registerForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) prepareBackupRestore(uri)
+    }
     private val uiHandler = Handler(Looper.getMainLooper())
     private val uiTicker = object : Runnable {
         override fun run() {
@@ -232,33 +271,41 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun exportData() {
+        exportFolderPicker.launch(null)
+    }
+
+    private fun exportDataTo(folderUri: android.net.Uri) {
         lifecycleScope.launch(Dispatchers.IO) {
             try {
                 val exporter = CsvExporter()
-                val exportDir = java.io.File(getExternalFilesDir(null), "export").apply { mkdirs() }
-                val runsCsv = java.io.File(exportDir, "runs.csv")
-                runsCsv.writeText(exporter.exportRuns(repository.allRuns.value))
+                val folder = DocumentFile.fromTreeUri(this@MainActivity, folderUri)
+                    ?: throw IllegalStateException("The selected folder could not be opened.")
+                val db = AppDatabase.getInstance(applicationContext as Application)
+                val runEntities = db.runDao().observeAllRuns().first()
+                val allRuns = runEntities.map { it.toRecord() }
+                createDocument(folder, "runs.csv", "text/csv", exporter.exportRuns(allRuns))
                 val diagnostics = AppDatabase.getInstance(applicationContext as Application)
                     .runDiagnosticDao().getAllDiagnostics()
-                val diagnosticsCsv = java.io.File(exportDir, "run_diagnostics.csv")
-                diagnosticsCsv.writeText(exporter.exportDiagnostics(diagnostics))
-                val tuningCsv = java.io.File(exportDir, "tracking_tuning.csv")
-                tuningCsv.writeText(exporter.exportTuning(TrackingPreferences(this@MainActivity)))
-                val db = AppDatabase.getInstance(applicationContext as Application)
-                val allRuns = db.runDao().observeAllRuns().first()
-                val splitsCsv = java.io.File(exportDir, "run_splits.csv")
-                splitsCsv.writeText(
-                    exporter.exportSplits(allRuns.flatMap { db.splitDao().getSplitsForRun(it.id) })
-                )
+                createDocument(folder, "run_diagnostics.csv", "text/csv", exporter.exportDiagnostics(diagnostics))
+                createDocument(folder, "tracking_tuning.csv", "text/csv", exporter.exportTuning(TrackingPreferences(this@MainActivity)))
+                val splits = allRuns.flatMap { db.splitDao().getSplitsForRun(it.id) }
+                createDocument(folder, "run_splits.csv", "text/csv", exporter.exportSplits(splits))
                 val gpx = GpxExporter()
+                var gpxCount = 0
                 allRuns.forEach { run ->
                     val gps = db.gpsDao().getGpsForRun(run.id)
                     if (gps.size >= 2) {
-                        java.io.File(exportDir, "run-${run.id}.gpx").writeText(gpx.toGpx(run.id, gps.map { it.toObservation() }))
+                        createDocument(
+                            folder,
+                            "run-${run.id}.gpx",
+                            "application/gpx+xml",
+                            gpx.toGpx(run.id, gps.map { it.toObservation() }),
+                        )
+                        gpxCount++
                     }
                 }
                 kotlinx.coroutines.withContext(Dispatchers.Main) {
-                    binding.statusText.text = "Exported to ${exportDir.absolutePath}"
+                    binding.statusText.text = "Exported 4 data files and $gpxCount GPX files to the selected folder."
                 }
             } catch (e: Exception) {
                 kotlinx.coroutines.withContext(Dispatchers.Main) {
@@ -268,43 +315,125 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun createDocument(folder: DocumentFile, name: String, mimeType: String, contents: String) {
+        val document = folder.createFile(mimeType, name)
+            ?: throw IllegalStateException("Could not create $name in the selected folder.")
+        contentResolver.openOutputStream(document.uri, "w")?.bufferedWriter(Charsets.UTF_8)?.use {
+            it.write(contents)
+        } ?: throw IllegalStateException("Could not write $name.")
+    }
+
     private fun backupData() {
-        lifecycleScope.launch(Dispatchers.IO) {
-            try {
-                val file = BackupManager(this@MainActivity).createBackup()
-                kotlinx.coroutines.withContext(Dispatchers.Main) {
-                    binding.statusText.text = "Backup: ${file.absolutePath}"
-                }
-            } catch (e: Exception) {
-                kotlinx.coroutines.withContext(Dispatchers.Main) {
-                    binding.statusText.text = "Backup failed: ${e.message}"
+        if (trackingService?.isRunningFlag() == true) {
+            binding.statusText.text = "Finish the current run before creating a backup."
+            return
+        }
+        requestBackupPassword(confirm = true) { password ->
+            lifecycleScope.launch(Dispatchers.IO) {
+                try {
+                    val file = BackupManager(this@MainActivity).createBackup(password)
+                    kotlinx.coroutines.withContext(Dispatchers.Main) {
+                        pendingBackupFile = file
+                        backupDestinationPicker.launch(file.name)
+                    }
+                } catch (error: Exception) {
+                    kotlinx.coroutines.withContext(Dispatchers.Main) {
+                        binding.statusText.text = "Backup failed: ${error.message}"
+                    }
                 }
             }
         }
     }
 
     private fun restoreData() {
+        backupSourcePicker.launch(arrayOf("application/octet-stream", "application/zip", "application/x-zip-compressed"))
+    }
+
+    private fun prepareBackupRestore(uri: android.net.Uri) {
+        val imported = File(cacheDir, "selected-backup-${System.currentTimeMillis()}.prtbackup")
         lifecycleScope.launch(Dispatchers.IO) {
             try {
-                val latest = BackupManager(this@MainActivity).listBackups().firstOrNull()
-                if (latest == null) {
-                    kotlinx.coroutines.withContext(Dispatchers.Main) {
-                        binding.statusText.text = "No backup found"
+                contentResolver.openInputStream(uri)?.use { input -> imported.outputStream().use { input.copyTo(it) } }
+                    ?: throw IllegalStateException("The selected backup could not be opened.")
+                val manager = BackupManager(this@MainActivity)
+                kotlinx.coroutines.withContext(Dispatchers.Main) {
+                    if (manager.isPasswordProtectedBackup(imported)) {
+                        requestBackupPassword(confirm = false) { password -> restoreBackupFile(imported, password) }
+                    } else {
+                        androidx.appcompat.app.AlertDialog.Builder(this@MainActivity)
+                            .setTitle("Restore older backup?")
+                            .setMessage("This backup is not password-protected. Its database will be encrypted when restored.")
+                            .setNegativeButton("Cancel") { _, _ -> imported.delete() }
+                            .setPositiveButton("Restore") { _, _ -> restoreBackupFile(imported, null) }
+                            .show()
                     }
-                    return@launch
                 }
-                val ok = BackupManager(this@MainActivity).restoreBackup(latest)
+            } catch (error: Exception) {
+                kotlinx.coroutines.withContext(Dispatchers.Main) {
+                    binding.statusText.text = "Restore failed: ${error.message}"
+                }
+                imported.delete()
+            }
+        }
+    }
+
+    private fun restoreBackupFile(file: File, password: String?) {
+        lifecycleScope.launch(Dispatchers.IO) {
+            try {
+                val ok = BackupManager(this@MainActivity).restoreBackup(file, password)
                 kotlinx.coroutines.withContext(Dispatchers.Main) {
                     binding.statusText.text = if (ok) {
-                        "Restored ${latest.name} — restart the app to see the data"
-                    } else "Restore failed"
+                        "Backup restored. Restart the app to load the restored data."
+                    } else "Restore failed. Check the file and password; existing data was kept."
                 }
-            } catch (e: Exception) {
+            } catch (error: Exception) {
                 kotlinx.coroutines.withContext(Dispatchers.Main) {
-                    binding.statusText.text = "Restore failed: ${e.message}"
+                    binding.statusText.text = "Restore failed: ${error.message}"
+                }
+            } finally {
+                file.delete()
+            }
+        }
+    }
+
+    private fun requestBackupPassword(confirm: Boolean, onPassword: (String) -> Unit) {
+        val password = EditText(this).apply {
+            hint = "Backup password (12+ characters)"
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+        }
+        val confirmation = if (confirm) EditText(this).apply {
+            hint = "Confirm backup password"
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+        } else null
+        val fields = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            val sidePadding = (24 * resources.displayMetrics.density).toInt()
+            setPadding(sidePadding, 8, sidePadding, 0)
+            addView(password)
+            confirmation?.let { addView(it) }
+        }
+        val dialog = androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle(if (confirm) "Protect backup" else "Unlock backup")
+            .setMessage("The password encrypts your backup. You will need it to restore the file.")
+            .setView(fields)
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Continue", null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val value = password.text.toString()
+                when {
+                    value.length < 12 -> password.error = "Use at least 12 characters."
+                    confirmation != null && confirmation.text.toString() != value ->
+                        confirmation.error = "Passwords do not match."
+                    else -> {
+                        dialog.dismiss()
+                        onPassword(value)
+                    }
                 }
             }
         }
+        dialog.show()
     }
 
     private val gpxImportPicker = registerForActivityResult(
