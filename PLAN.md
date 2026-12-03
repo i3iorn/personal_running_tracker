@@ -13,8 +13,8 @@ Priorities follow the privacy-first philosophy: data stays on-device, no social 
 
 1. **Fix TrackingService battery drain** — implemented bounded partial wake locks, batched GPS callbacks, power-saver-aware GPS requests, adaptive intervals, and cleanup when tracking ends.
 2. **Reduce location polling** — implemented adaptive GPS interval based on profile and movement speed, with relaxed stationary and walking intervals.
-3. **Sensor fusion efficiency** — batch sensor reads instead of per-frame sampling.
-4. **Chart rendering** — use canvas pre-rendering for large charts instead of per-frame recompute.
+3. **Sensor fusion efficiency** — implemented sensor-hub batching (200 ms motion, 500 ms heading, 1 s cumulative step counter) and removed the unused magnetometer listener.
+4. **Chart rendering** — implemented bitmap prerendering when data or view size changes; draw frames now reuse the cached chart.
 
 ## Category 3: Technical Improvements
 
@@ -39,7 +39,7 @@ Priorities follow the privacy-first philosophy: data stays on-device, no social 
 
 ## Execution order
 
-The user asked: implement recommendations in strict priority order, committing after each point. Category 1 privacy and security items are implemented. SQLCipher and archive cryptography instrumentation tests compile but still require a device/emulator to execute. The next item is Category 2 item 1 (tracking service battery behavior).
+The user asked: implement recommendations in strict priority order, committing after each point. Categories 1 and 2 are implemented. SQLCipher and archive cryptography instrumentation tests compile but still require a device/emulator to execute. The next item is Category 3 item 1 (Room version alignment and migrations).
 
 ## Verification
 

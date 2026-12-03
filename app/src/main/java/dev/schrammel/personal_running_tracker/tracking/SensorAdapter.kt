@@ -28,7 +28,6 @@ class SensorAdapter(
     private var accelSensor: Sensor? = null
     private var gyroSensor: Sensor? = null
     private var rotationSensor: Sensor? = null
-    private var magnetometerSensor: Sensor? = null
 
     private val stepListener = object : SensorEventListener {
         override fun onSensorChanged(event: SensorEvent) {
@@ -67,13 +66,6 @@ class SensorAdapter(
         override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
     }
 
-    private val magnetometerListener = object : SensorEventListener {
-        override fun onSensorChanged(event: SensorEvent) {
-            // Magnetometer used for compass heading; low priority accuracy.
-        }
-        override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
-    }
-
     interface Callback {
         fun onStepCount(totalSteps: Long)
         fun onAccelerometerMagnitude(magnitude: Double)
@@ -86,13 +78,24 @@ class SensorAdapter(
         accelSensor = sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
         gyroSensor = sensorManager.getDefaultSensor(Sensor.TYPE_GYROSCOPE)
         rotationSensor = sensorManager.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
-        magnetometerSensor = sensorManager.getDefaultSensor(Sensor.TYPE_MAGNETIC_FIELD)
+        // Let the sensor hub collect events and deliver short batches. The 200 ms
+        // motion batch keeps fusion responsive; the absolute step counter can
+        // safely arrive less often because missed intervals are represented in
+        // its cumulative counter value.
+        stepSensor?.let { registerBatched(stepListener, it, 1_000_000) }
+        accelSensor?.let { registerBatched(accelListener, it, 200_000) }
+        gyroSensor?.let { registerBatched(gyroListener, it, 200_000) }
+        rotationSensor?.let { registerBatched(rotationListener, it, 500_000) }
+    }
 
-        stepSensor?.let { sensorManager.registerListener(stepListener, it, SensorManager.SENSOR_DELAY_NORMAL, handler) }
-        accelSensor?.let { sensorManager.registerListener(accelListener, it, SensorManager.SENSOR_DELAY_NORMAL, handler) }
-        gyroSensor?.let { sensorManager.registerListener(gyroListener, it, SensorManager.SENSOR_DELAY_NORMAL, handler) }
-        rotationSensor?.let { sensorManager.registerListener(rotationListener, it, SensorManager.SENSOR_DELAY_NORMAL, handler) }
-        magnetometerSensor?.let { sensorManager.registerListener(magnetometerListener, it, SensorManager.SENSOR_DELAY_NORMAL, handler) }
+    private fun registerBatched(listener: SensorEventListener, sensor: Sensor, maxLatencyUs: Int) {
+        sensorManager.registerListener(
+            listener,
+            sensor,
+            SensorManager.SENSOR_DELAY_NORMAL,
+            maxLatencyUs,
+            handler,
+        )
     }
 
     fun stop() {
@@ -100,6 +103,5 @@ class SensorAdapter(
         sensorManager.unregisterListener(accelListener)
         sensorManager.unregisterListener(gyroListener)
         sensorManager.unregisterListener(rotationListener)
-        sensorManager.unregisterListener(magnetometerListener)
     }
 }
