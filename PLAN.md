@@ -18,7 +18,7 @@ Priorities follow the privacy-first philosophy: data stays on-device, no social 
 
 ## Category 3: Technical Improvements
 
-1. **Room version alignment & migrations** — keep schema version monotonic; prefer adding columns/tables via migrations over destructive fallback (already noted).
+1. **Room version alignment & migrations** — schema remains monotonic at v5; added a data-preserving 3→4 migration for crash-recovery state alongside 4→5; destructive fallback is removed.
 2. **Type safety** — convert remaining unchecked strings to enums/values with validation (TrackingPreferences already clamps).
 3. **Dependency hygiene** — remove unused dependencies; run OWASP dependency check regularly.
 4. **Testing coverage** — raise unit test coverage toward 95%+; pin Robolectric sdk version.

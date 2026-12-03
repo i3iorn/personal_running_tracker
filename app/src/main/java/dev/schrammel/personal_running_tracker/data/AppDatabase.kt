@@ -46,7 +46,7 @@ abstract class AppDatabase : RoomDatabase() {
                 AppDatabase::class.java,
                 "personal_running_tracker.db"
             )
-                .addMigrations(MIGRATION_4_5)
+                .addMigrations(MIGRATION_3_4, MIGRATION_4_5)
 
             encryption.passphrase?.let { passphrase ->
                 builder.openHelperFactory(SupportOpenHelperFactory(passphrase))
@@ -61,6 +61,15 @@ abstract class AppDatabase : RoomDatabase() {
                 })
             }
             return builder.build()
+        }
+
+        /** Adds crash-recovery state without touching existing run history. */
+        private val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS run_state (id INTEGER NOT NULL, runId INTEGER NOT NULL, isRunning INTEGER NOT NULL, isPaused INTEGER NOT NULL, accumElapsedMs INTEGER NOT NULL, accumMovingMs INTEGER NOT NULL, segmentStartMs INTEGER NOT NULL, distanceMeters REAL NOT NULL, stepCount INTEGER NOT NULL, trackingProfile TEXT NOT NULL, batteryStartPct INTEGER, PRIMARY KEY(id))",
+                )
+            }
         }
 
         /** Preserves existing data: new columns default to 0, new tables start empty. */
