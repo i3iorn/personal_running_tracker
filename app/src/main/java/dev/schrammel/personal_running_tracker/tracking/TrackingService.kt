@@ -375,11 +375,12 @@ class TrackingService : Service(), SensorAdapter.Callback {
 
     private fun startLocationUpdates(profile: String) {
         if (locationListener != null) return
-        val listener = LocationListener { location: Location ->
-            location?.let { onLocationChanged(it) }
-        }
+        val listener = LocationListener { location: Location -> onLocationChanged(it) }
         locationListener = listener
-        val (minTimeMs, minDistanceMeters) = locationRequestParams(profile)
+        // Adapt GPS fix cadence based on current movement speed.
+        val effectiveSpeed = currentSpeedForGPS()
+        val adaptiveIntervalMs = adaptiveGpsMinIntervalMs(profile, effectiveSpeed)
+        val (minTimeMs, minDistanceMeters) = locationRequestParams(profile, adaptiveIntervalMs)
         locationManager.requestLocationUpdates(
             minTimeMs,
             minDistanceMeters,
@@ -389,7 +390,36 @@ class TrackingService : Service(), SensorAdapter.Callback {
         )
     }
 
-    private fun locationRequestParams(profile: String): Pair<Long, Float> {
+    /** Returns current effective speed for GPS interval adaptation. */
+    private fun currentSpeedForGPS(): Double {
+        val (speed, fromGps) = currentSpeedInfo()
+        return if (speed != null) speed else 0.0
+    }
+
+    /** Returns current effective speed (m/s). */
+    private fun currentSpeedMps(): Double = currentSpeedForGPS()
+
+    /** Adaptive minimum GPS interval in ms based on profile and current speed.
+     *  High speed (>= running threshold) -> tighter interval.
+     *  Walking/slow (<~0.7 m/s) -> relaxed interval.
+     *  Stationary/near-zero -> longest interval (save battery).
+     */
+    private fun adaptiveGpsMinIntervalMs(profile: String, currentSpeedMps: Double): Long {
+        val baseIntervalMs = when (profile) {
+            "Saver" -> prefs.saverGpsMinIntervalMs.coerceIn(1_000L, 600_000L)
+            "High Accuracy" -> prefs.highAccuracyGpsMinIntervalMs.coerceIn(1_000L, 600_000L)
+            else -> prefs.tuningGpsMinIntervalMs.coerceAtLeast(1_000L)
+        }
+        val walkingThresholdMps = prefs.runningSpeedThresholdMps / 3f
+        val stationaryThresholdMps = 0.2f
+        return when {
+            currentSpeedMps >= walkingThresholdMps -> baseIntervalMs
+            currentSpeedMps >= stationaryThresholdMps -> baseIntervalMs * 2f
+            else -> baseIntervalMs * 4f
+        }.coerceIn(1_000L, 600_000L)
+    }
+
+    private fun locationRequestParams(profile: String, adaptiveIntervalMs: Long): Pair<Long, Float> {
         val minTime = prefs.tuningGpsMinIntervalMs.coerceAtLeast(1_000L)
         val minDistance = prefs.tuningGpsMinDistanceMeters.coerceAtLeast(1f)
         return when (profile) {
@@ -531,7 +561,7 @@ class TrackingService : Service(), SensorAdapter.Callback {
         if (needed && wakeLock == null) {
             wakeLock = wm.newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "prt:moving").apply {
                 setReferenceCounted(false)
-                acquire(30 * 60 * 1000L) // safety cap; re-acquired on next moving fix
+                acquire(5 * 60 * 1000L) // safety cap; re-acquired on next moving fix
             }
         } else if (!needed && wakeLock != null) {
             wakeLock?.release()
