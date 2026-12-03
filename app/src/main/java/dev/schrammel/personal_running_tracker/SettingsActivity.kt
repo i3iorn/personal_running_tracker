@@ -21,7 +21,7 @@ import java.util.Locale
  * the setting is used. Deliberately exposes expert knobs that can degrade
  * tracking accuracy or battery life if set badly (per the user's request).
  */
-class SettingsActivity : AppCompatActivity() {
+class SettingsActivity : AppLockActivity() {
 
     private lateinit var prefs: TrackingPreferences
     private lateinit var container: LinearLayout
@@ -68,6 +68,9 @@ class SettingsActivity : AppCompatActivity() {
         switch("Keep screen on during run", { prefs.screenOnEnabled }, { prefs.screenOnEnabled = it },
             "Prevents the screen from turning off while a run is active. Costs battery; " +
                 "useful when you glance at the display constantly.")
+        switch("Require device authentication", { prefs.appLockEnabled }, { prefs.appLockEnabled = it },
+            "Requires the device PIN, pattern or password when reopening the app after it has been in the background. " +
+                "Configure a secure screen lock in Android settings first.")
         switch("Ultra mode (minimal display while running)", { prefs.ultraModeEnabled },
             { prefs.ultraModeEnabled = it },
             "Hides pace, speed and accuracy during a run so only the giant elapsed clock " +

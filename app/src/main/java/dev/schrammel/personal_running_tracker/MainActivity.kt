@@ -43,7 +43,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import java.io.File
 
-class MainActivity : ComponentActivity() {
+class MainActivity : AppLockActivity() {
     private lateinit var binding: ActivityMainBinding
     private lateinit var repository: RunRepository
 

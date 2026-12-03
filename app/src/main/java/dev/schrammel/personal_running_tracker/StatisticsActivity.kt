@@ -21,7 +21,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** Statistics section (spec §8): overview, comparison, rolling chart, personal records. */
-class StatisticsActivity : AppCompatActivity() {
+class StatisticsActivity : AppLockActivity() {
 
     private lateinit var overview: TextView
     private lateinit var comparisonText: TextView

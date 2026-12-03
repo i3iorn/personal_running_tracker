@@ -27,7 +27,7 @@ import org.maplibre.geojson.Point
 /**
  * Shows a finished run: route map coloured by GPS reliability plus per-km splits.
  */
-class RunDetailActivity : AppCompatActivity() {
+class RunDetailActivity : AppLockActivity() {
 
     companion object {
         const val EXTRA_RUN_ID = "run_id"
