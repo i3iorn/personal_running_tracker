@@ -25,6 +25,7 @@ import androidx.core.content.ContextCompat
 import androidx.documentfile.provider.DocumentFile
 import android.app.Application
 import androidx.lifecycle.lifecycleScope
+import androidx.room.withTransaction
 import dev.schrammel.personal_running_tracker.data.AppDatabase
 import dev.schrammel.personal_running_tracker.data.BackupManager
 import dev.schrammel.personal_running_tracker.data.CsvExporter
@@ -457,55 +458,63 @@ class MainActivity : AppLockActivity() {
     }
 
     private val gpxImportPicker = registerForActivityResult(
-        ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        if (uri != null) importGpxFrom(uri)
+        ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris ->
+        if (uris.isNotEmpty()) importGpxFrom(uris)
     }
 
     private fun importGpx() {
-        gpxImportPicker.launch(arrayOf("*/*"))
+        gpxImportPicker.launch(arrayOf("application/gpx+xml", "application/xml", "text/xml", "*/*"))
     }
 
-    private fun importGpxFrom(uri: android.net.Uri) {
+    private fun importGpxFrom(uris: List<android.net.Uri>) {
         lifecycleScope.launch(Dispatchers.IO) {
-            try {
-                val maxMb = dev.schrammel.personal_running_tracker.settings.TrackingPreferences(this@MainActivity).importMaxMb
-                val text = contentResolver.openInputStream(uri)?.bufferedReader()?.use { reader ->
-                    val sb = StringBuilder()
-                    val buf = CharArray(8192)
-                    while (true) {
-                        val n = reader.read(buf)
-                        if (n < 0) break
-                        sb.append(buf, 0, n)
-                        if (sb.length > maxMb * 1_000_000) {
-                            throw IllegalArgumentException("GPX file too large (limit $maxMb MB)")
+            val failures = mutableListOf<String>()
+            var imported = 0
+            uris.forEachIndexed { index, uri ->
+                try {
+                    val maxMb = dev.schrammel.personal_running_tracker.settings.TrackingPreferences(this@MainActivity).importMaxMb
+                    val text = contentResolver.openInputStream(uri)?.bufferedReader()?.use { reader ->
+                        val sb = StringBuilder()
+                        val buf = CharArray(8192)
+                        while (true) {
+                            val n = reader.read(buf)
+                            if (n < 0) break
+                            sb.append(buf, 0, n)
+                            if (sb.length > maxMb * 1_000_000) {
+                                throw IllegalArgumentException("GPX file too large (limit $maxMb MB)")
+                            }
+                        }
+                        sb.toString()
+                    } ?: throw IllegalStateException("Cannot read selected file")
+                    val result = GpxImporter().importGpx(text, runId = System.currentTimeMillis() + index)
+                    val db = AppDatabase.getInstance(applicationContext as Application)
+                    db.withTransaction {
+                        db.runDao().insertRun(result.run.toEntity())
+                        result.gpsObservations.forEach { obs ->
+                            db.gpsDao().insertGps(
+                                dev.schrammel.personal_running_tracker.data.GpsEntity(
+                                    runId = obs.runId, timestamp = obs.timestamp,
+                                    latitude = obs.latitude, longitude = obs.longitude,
+                                    altitudeMeters = obs.altitudeMeters,
+                                    horizontalAccuracyMeters = obs.horizontalAccuracyMeters,
+                                    verticalAccuracyMeters = obs.verticalAccuracyMeters,
+                                    speedMetersPerSecond = obs.speedMetersPerSecond,
+                                    bearingDegrees = obs.bearingDegrees,
+                                    provider = obs.provider, measurementQuality = obs.measurementQuality,
+                                )
+                            )
                         }
                     }
-                    sb.toString()
-                } ?: throw IllegalStateException("Cannot read file")
-                val result = GpxImporter().importGpx(text)
-                val db = AppDatabase.getInstance(applicationContext as Application)
-                db.runDao().insertRun(result.run.toEntity())
-                result.gpsObservations.forEach { obs ->
-                    db.gpsDao().insertGps(
-                        dev.schrammel.personal_running_tracker.data.GpsEntity(
-                            runId = obs.runId, timestamp = obs.timestamp,
-                            latitude = obs.latitude, longitude = obs.longitude,
-                            altitudeMeters = obs.altitudeMeters,
-                            horizontalAccuracyMeters = obs.horizontalAccuracyMeters,
-                            verticalAccuracyMeters = obs.verticalAccuracyMeters,
-                            speedMetersPerSecond = obs.speedMetersPerSecond,
-                            bearingDegrees = obs.bearingDegrees,
-                            provider = obs.provider, measurementQuality = obs.measurementQuality,
-                        )
-                    )
+                    imported++
+                } catch (e: Exception) {
+                    failures += "${index + 1}: ${e.message ?: "invalid GPX"}"
                 }
-                kotlinx.coroutines.withContext(Dispatchers.Main) {
-                    binding.statusText.text = "Imported: %.2f km from GPX".format(result.run.distanceMeters / 1000.0)
-                }
-            } catch (e: Exception) {
-                kotlinx.coroutines.withContext(Dispatchers.Main) {
-                    binding.statusText.text = "Import failed: ${e.message}"
+            }
+            kotlinx.coroutines.withContext(Dispatchers.Main) {
+                binding.statusText.text = buildString {
+                    append("Imported $imported of ${uris.size} GPX files")
+                    if (failures.isNotEmpty()) append("; skipped ${failures.joinToString()}")
                 }
             }
         }
