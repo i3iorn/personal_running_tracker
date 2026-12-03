@@ -13,6 +13,9 @@ import androidx.appcompat.app.AppCompatActivity
 import com.google.android.material.switchmaterial.SwitchMaterial
 import dev.schrammel.personal_running_tracker.BuildConfig
 import dev.schrammel.personal_running_tracker.settings.TrackingPreferences
+import dev.schrammel.personal_running_tracker.settings.DistanceUnit
+import dev.schrammel.personal_running_tracker.settings.PaceUnit
+import dev.schrammel.personal_running_tracker.settings.SpeedDisplayMode
 import java.util.Locale
 
 /**
@@ -45,14 +48,14 @@ class SettingsActivity : AppLockActivity() {
                 "Saver = fewest fixes and most battery saving, High Accuracy = most fixes. " +
                 "Adaptive behaviour is active in all profiles.")
         choice("Distance unit", listOf("KILOMETERS", "MILES"),
-            { prefs.distanceUnit }, { prefs.distanceUnit = it },
+            { prefs.distanceUnit.name }, { prefs.distanceUnit = DistanceUnit.valueOf(it) },
             "Used for every distance and speed shown: live display, run summary, " +
                 "statistics, splits and history rows.")
         choice("Pace unit", listOf("MIN_PER_KM", "MIN_PER_MILE"),
-            { prefs.paceUnit }, { prefs.paceUnit = it },
+            { prefs.paceUnit.name }, { prefs.paceUnit = PaceUnit.valueOf(it) },
             "Converts the pace display between min/km and min/mi.")
         choice("Speed display mode", listOf("PACE", "SPEED"),
-            { prefs.speedDisplayMode }, { prefs.speedDisplayMode = it },
+            { prefs.speedDisplayMode.name }, { prefs.speedDisplayMode = SpeedDisplayMode.valueOf(it) },
             "Choose whether the primary live metric shows pace (min/km) or speed (km/h). " +
                 "Both are always available in the run summary and statistics.")
 

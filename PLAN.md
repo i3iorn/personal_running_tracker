@@ -19,7 +19,7 @@ Priorities follow the privacy-first philosophy: data stays on-device, no social 
 ## Category 3: Technical Improvements
 
 1. **Room version alignment & migrations** — schema remains monotonic at v5; added a data-preserving 3→4 migration for crash-recovery state alongside 4→5; destructive fallback is removed.
-2. **Type safety** — convert remaining unchecked strings to enums/values with validation (TrackingPreferences already clamps).
+2. **Type safety** — unit settings now use enums with safe fallback when persisted preferences contain invalid or legacy values; numeric tuning inputs remain range-clamped.
 3. **Dependency hygiene** — remove unused dependencies; run OWASP dependency check regularly.
 4. **Testing coverage** — raise unit test coverage toward 95%+; pin Robolectric sdk version.
 
@@ -39,7 +39,7 @@ Priorities follow the privacy-first philosophy: data stays on-device, no social 
 
 ## Execution order
 
-The user asked: implement recommendations in strict priority order, committing after each point. Categories 1 and 2 are implemented. SQLCipher and archive cryptography instrumentation tests compile but still require a device/emulator to execute. The next item is Category 3 item 1 (Room version alignment and migrations).
+The user asked: implement recommendations in strict priority order, committing after each point. Categories 1 and 2 and Category 3 items 1–2 are implemented. SQLCipher and archive cryptography instrumentation tests compile but still require a device/emulator to execute. The next item is Category 3 item 3 (dependency hygiene).
 
 ## Verification
 

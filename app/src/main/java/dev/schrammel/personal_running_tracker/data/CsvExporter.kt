@@ -89,8 +89,8 @@ class CsvExporter {
     fun exportTuning(prefs: TrackingPreferences): String {
         val header = "key,value"
         val rows = mapOf(
-            "distance_unit" to prefs.distanceUnit,
-            "pace_unit" to prefs.paceUnit,
+            "distance_unit" to prefs.distanceUnit.name,
+            "pace_unit" to prefs.paceUnit.name,
             "tracking_profile" to prefs.trackingProfile,
             "auto_pause_enabled" to prefs.autoPauseEnabled.toString(),
             "auto_pause_sensitivity" to prefs.autoPauseSensitivity.toString(),

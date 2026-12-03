@@ -127,8 +127,8 @@ class MainActivity : AppLockActivity() {
         binding.elapsedText.text = formatElapsed(elapsed)
         binding.distanceText.text = dev.schrammel.personal_running_tracker.domain.units.Units.formatLocale(
             "%.2f %s",
-            units.distance(svc.currentDistanceMeters(), prefs.distanceUnit),
-            units.distanceLabel(prefs.distanceUnit))
+            units.distance(svc.currentDistanceMeters(), prefs.distanceUnit.name),
+            units.distanceLabel(prefs.distanceUnit.name))
         val accuracy = svc.currentAccuracyMeters()
         val (speed, fromGps) = svc.currentSpeedInfo()
         // Confidence gate: hide instantaneous pace when GPS quality is poor — but a
@@ -138,18 +138,18 @@ class MainActivity : AppLockActivity() {
         if (paceReliable && speed != null) {
             val secPerMeter = 1.0 / speed
             binding.paceText.text = units.speedOrPaceText(
-                speed, secPerMeter, prefs.speedDisplayMode, prefs.paceUnit, prefs.distanceUnit
+                speed, secPerMeter, prefs.speedDisplayMode.name, prefs.paceUnit.name, prefs.distanceUnit.name
             )
             binding.speedText.text = dev.schrammel.personal_running_tracker.domain.units.Units.formatLocale(
                 "%.1f %s",
-                units.speed(speed, prefs.distanceUnit),
-                units.speedLabel(prefs.distanceUnit))
+                units.speed(speed, prefs.distanceUnit.name),
+                units.speedLabel(prefs.distanceUnit.name))
         } else {
             binding.paceText.text = "--:--"
             binding.speedText.text = dev.schrammel.personal_running_tracker.domain.units.Units.formatLocale(
                 "%.1f %s",
-                units.speed(speed ?: 0.0, prefs.distanceUnit),
-                units.speedLabel(prefs.distanceUnit))
+                units.speed(speed ?: 0.0, prefs.distanceUnit.name),
+                units.speedLabel(prefs.distanceUnit.name))
         }
         binding.accuracyText.text = if (accuracy != null) dev.schrammel.personal_running_tracker.domain.units.Units.formatLocale("± %.0f m", accuracy) else "± -- m"
         // Ultra mode (ultra #1): hide secondary metrics while running
@@ -534,8 +534,8 @@ class MainActivity : AppLockActivity() {
                 title = name,
                 subtitle = "%s  •  %.2f %s  •  %s".format(
                     fmt.format(java.util.Date(run.startTimestamp)),
-                    units.distance(run.distanceMeters, prefs.distanceUnit),
-                    units.distanceLabel(prefs.distanceUnit),
+                    units.distance(run.distanceMeters, prefs.distanceUnit.name),
+                    units.distanceLabel(prefs.distanceUnit.name),
                     units.durationText(run.elapsedDurationSeconds),
                 ),
             )
@@ -683,15 +683,15 @@ class MainActivity : AppLockActivity() {
             val units = dev.schrammel.personal_running_tracker.domain.units.Units
             val name = run.notes.lineSequence().firstOrNull { it.isNotBlank() }?.take(40) ?: "Run Summary"
             // Primary speed/pace metric respects the user's PACE/SPEED display setting.
-            val primaryLabel = units.primaryMetricLabel(prefs.speedDisplayMode)
+            val primaryLabel = units.primaryMetricLabel(prefs.speedDisplayMode.name)
             val avgPrimary = units.speedOrPaceText(
                 run.averageSpeedMetersPerSecond,
                 run.averagePaceSecondsPerMeter,
-                prefs.speedDisplayMode, prefs.paceUnit, prefs.distanceUnit)
+                prefs.speedDisplayMode.name, prefs.paceUnit.name, prefs.distanceUnit.name)
             val metricsText = buildString {
                 append("Distance: %.2f %s\n".format(
-                    units.distance(run.distanceMeters, prefs.distanceUnit),
-                    units.distanceLabel(prefs.distanceUnit)))
+                    units.distance(run.distanceMeters, prefs.distanceUnit.name),
+                    units.distanceLabel(prefs.distanceUnit.name)))
                 append("Duration: %s\n".format(units.durationText(run.elapsedDurationSeconds)))
                 append("Moving: %s\n".format(units.durationText(run.movingDurationSeconds)))
                 append("Paused: %s\n".format(units.durationText(run.pausedDurationSeconds)))

@@ -188,14 +188,14 @@ class StatisticsActivity : AppLockActivity() {
     private fun formatTotals(t: Totals): String {
         val prefs = dev.schrammel.personal_running_tracker.settings.TrackingPreferences(this)
         val units = dev.schrammel.personal_running_tracker.domain.units.Units
-        fun dist(m: Double) = "%.2f %s".format(units.distance(m, prefs.distanceUnit), units.distanceLabel(prefs.distanceUnit))
+        fun dist(m: Double) = "%.2f %s".format(units.distance(m, prefs.distanceUnit.name), units.distanceLabel(prefs.distanceUnit.name))
         fun hms(s: Long) = units.durationText(s)
         // Primary speed/pace metric respects the user's PACE/SPEED display setting.
-        val primaryLabel = units.primaryMetricLabel(prefs.speedDisplayMode)
+        val primaryLabel = units.primaryMetricLabel(prefs.speedDisplayMode.name)
         val avgPrimary = units.speedOrPaceText(
             t.averageSpeedMetersPerSecond,
             t.averagePaceSecondsPerKm / 1000.0,
-            prefs.speedDisplayMode, prefs.paceUnit, prefs.distanceUnit)
+            prefs.speedDisplayMode.name, prefs.paceUnit.name, prefs.distanceUnit.name)
         return buildString {
             append("Runs:            %d\n".format(t.runCount))
             append("Distance:        %s\n".format(dist(t.totalDistanceMeters)))
@@ -210,7 +210,7 @@ class StatisticsActivity : AppLockActivity() {
                 append("Fastest run:     %s\n".format(
                     units.speedOrPaceText(
                         fastestSpeed, secPerMeter,
-                        prefs.speedDisplayMode, prefs.paceUnit, prefs.distanceUnit)))
+                        prefs.speedDisplayMode.name, prefs.paceUnit.name, prefs.distanceUnit.name)))
             }
             append("Avg weekly:      %s\n".format(dist(t.averageWeeklyDistanceMeters)))
             append("Avg monthly:     %s".format(dist(t.averageMonthlyDistanceMeters)))
@@ -220,7 +220,7 @@ class StatisticsActivity : AppLockActivity() {
     private fun formatComparison(c: Comparison): String {
         fun pct(v: Double?): String = if (v == null) "n/a" else "%+.1f%%".format(v)
         val prefs = dev.schrammel.personal_running_tracker.settings.TrackingPreferences(this)
-        val displayMode = prefs.speedDisplayMode
+        val displayMode = prefs.speedDisplayMode.name
         return buildString {
             append("vs previous period\n")
             append("Distance: %+.1f km (%s)\n".format(c.absoluteDeltaDistanceMeters / 1000.0, pct(c.percentDeltaDistance)))

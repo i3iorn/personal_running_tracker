@@ -2,23 +2,32 @@ package dev.schrammel.personal_running_tracker.settings
 
 import android.content.Context
 
+enum class DistanceUnit { KILOMETERS, MILES }
+enum class PaceUnit { MIN_PER_KM, MIN_PER_MILE }
+enum class SpeedDisplayMode { PACE, SPEED }
+
 class TrackingPreferences(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences(
         "personal_running_tracker_prefs", Context.MODE_PRIVATE,
     )
 
-    var distanceUnit: String
-        get() = prefs.getString("distance_unit", "KILOMETERS") ?: "KILOMETERS"
-        set(value) { prefs.edit().putString("distance_unit", value).apply() }
+    var distanceUnit: DistanceUnit
+        get() = enumPref("distance_unit", DistanceUnit.KILOMETERS)
+        set(value) { prefs.edit().putString("distance_unit", value.name).apply() }
 
-    var paceUnit: String
-        get() = prefs.getString("pace_unit", "MIN_PER_KM") ?: "MIN_PER_KM"
-        set(value) { prefs.edit().putString("pace_unit", value).apply() }
+    var paceUnit: PaceUnit
+        get() = enumPref("pace_unit", PaceUnit.MIN_PER_KM)
+        set(value) { prefs.edit().putString("pace_unit", value.name).apply() }
 
     /** Primary speed display mode: "PACE" (min/km or min/mi) or "SPEED" (km/h or mph). */
-    var speedDisplayMode: String
-        get() = prefs.getString("speed_display_mode", "PACE") ?: "PACE"
-        set(value) { prefs.edit().putString("speed_display_mode", value).apply() }
+    var speedDisplayMode: SpeedDisplayMode
+        get() = enumPref("speed_display_mode", SpeedDisplayMode.PACE)
+        set(value) { prefs.edit().putString("speed_display_mode", value.name).apply() }
+
+    private inline fun <reified T : Enum<T>> enumPref(key: String, fallback: T): T =
+        prefs.getString(key, fallback.name)?.let { raw ->
+            enumValues<T>().firstOrNull { it.name.equals(raw, ignoreCase = true) }
+        } ?: fallback
 
     var trackingProfile: String
         get() {

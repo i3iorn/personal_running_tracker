@@ -94,16 +94,16 @@ class RunDetailActivity : AppLockActivity() {
                 val units = dev.schrammel.personal_running_tracker.domain.units.Units
                 val name = run.notes.lineSequence().firstOrNull { it.isNotBlank() }?.take(30) ?: "Run ${run.id}"
                 // Primary speed/pace metric respects the user's PACE/SPEED display setting.
-                val primaryLabel = units.primaryMetricLabel(prefs.speedDisplayMode)
+                val primaryLabel = units.primaryMetricLabel(prefs.speedDisplayMode.name)
                 val avgPrimary = units.speedOrPaceText(
                     it.averageSpeedMetersPerSecond,
                     it.averagePaceSecondsPerMeter,
-                    prefs.speedDisplayMode, prefs.paceUnit, prefs.distanceUnit)
+                    prefs.speedDisplayMode.name, prefs.paceUnit.name, prefs.distanceUnit.name)
                 findViewById<TextView>(R.id.detailTitle).text = name
                 statsText.text = String.format(
                     "%.2f %s  •  %s  •  %s",
-                    units.distance(run.distanceMeters, prefs.distanceUnit),
-                    units.distanceLabel(prefs.distanceUnit),
+                    units.distance(run.distanceMeters, prefs.distanceUnit.name),
+                    units.distanceLabel(prefs.distanceUnit.name),
                     units.durationText(it.elapsedDurationSeconds),
                     avgPrimary)
             }
@@ -117,11 +117,11 @@ class RunDetailActivity : AppLockActivity() {
                 val splitLines = shown.joinToString("\n") { s ->
                     "Split %d: %.2f %s in %d:%02d (%.1f %s, %+d m)".format(
                         s.splitNumber,
-                        units.distance(s.distanceMeters, prefs.distanceUnit),
-                        units.distanceLabel(prefs.distanceUnit),
+                        units.distance(s.distanceMeters, prefs.distanceUnit.name),
+                        units.distanceLabel(prefs.distanceUnit.name),
                         s.durationSeconds / 60, s.durationSeconds % 60,
-                        units.speed(s.averageSpeedMetersPerSecond, prefs.distanceUnit),
-                        units.speedLabel(prefs.distanceUnit),
+                        units.speed(s.averageSpeedMetersPerSecond, prefs.distanceUnit.name),
+                        units.speedLabel(prefs.distanceUnit.name),
                         s.elevationChangeMeters.toInt(),
                     )
                 }
