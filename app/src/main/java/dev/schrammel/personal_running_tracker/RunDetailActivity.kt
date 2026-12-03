@@ -3,6 +3,8 @@ package dev.schrammel.personal_running_tracker
 import android.app.Application
 import android.graphics.Color
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
@@ -16,6 +18,9 @@ import org.maplibre.android.geometry.LatLngBounds
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
 import org.maplibre.android.style.layers.LineLayer
+import org.maplibre.android.style.layers.CircleLayer
+import org.maplibre.android.style.layers.PropertyFactory.circleColor
+import org.maplibre.android.style.layers.PropertyFactory.circleRadius
 import org.maplibre.android.style.layers.PropertyFactory.lineColor
 import org.maplibre.android.style.layers.PropertyFactory.lineWidth
 import org.maplibre.android.style.sources.GeoJsonSource
@@ -23,6 +28,7 @@ import org.maplibre.geojson.Feature
 import org.maplibre.geojson.FeatureCollection
 import org.maplibre.geojson.LineString
 import org.maplibre.geojson.Point
+import dev.schrammel.personal_running_tracker.data.GpsEntity
 
 /**
  * Shows a finished run: route map coloured by GPS reliability plus per-km splits.
@@ -35,11 +41,33 @@ class RunDetailActivity : AppLockActivity() {
         private const val COLOR_RELIABLE = "#2E7D32"    // green: accuracy <= 10 m
         private const val COLOR_ASSISTED = "#F9A825"    // amber: accuracy <= 25 m
         private const val COLOR_POOR = "#C62828"        // red: worse than 25 m
+        private const val REPLAY_SOURCE_ID = "route-playback"
+        private const val REPLAY_LAYER_ID = "route-playback-marker"
+        private const val REPLAY_TICK_MS = 80L
     }
 
     private lateinit var mapView: MapView
     private lateinit var statsText: TextView
     private lateinit var splitsText: TextView
+    private var replayFixes: List<GpsEntity> = emptyList()
+    private var replaySource: GeoJsonSource? = null
+    private var replayIndex = 0
+    private var replayRunning = false
+    private val replayHandler = Handler(Looper.getMainLooper())
+    private val replayTick = object : Runnable {
+        override fun run() {
+            if (!replayRunning || replayFixes.isEmpty()) return
+            if (replayIndex >= replayFixes.size) {
+                replayRunning = false
+                replayIndex = 0
+                findViewById<com.google.android.material.button.MaterialButton>(R.id.replayButton).text = "Replay route"
+                return
+            }
+            val fix = replayFixes[replayIndex++]
+            replaySource?.setGeoJson(Feature.fromGeometry(Point.fromLngLat(fix.longitude, fix.latitude)))
+            replayHandler.postDelayed(this, REPLAY_TICK_MS)
+        }
+    }
     @Volatile private var routeBuckets: Map<String, List<Feature>>? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -51,6 +79,8 @@ class RunDetailActivity : AppLockActivity() {
         splitsText = findViewById(R.id.splitsText)
         splitsText.movementMethod = android.text.method.ScrollingMovementMethod()
         mapView.onCreate(savedInstanceState)
+        findViewById<com.google.android.material.button.MaterialButton>(R.id.replayButton)
+            .setOnClickListener { toggleReplay() }
 
         val db = AppDatabase.getInstance(applicationContext as Application)
         val runId = intent.getLongExtra(EXTRA_RUN_ID, 0L)
@@ -64,6 +94,14 @@ class RunDetailActivity : AppLockActivity() {
         lifecycleScope.launch {
             val run = withContext(Dispatchers.IO) { db.runDao().getRunById(runId) }
             val gps = withContext(Dispatchers.IO) { db.gpsDao().getGpsForRun(runId) }
+            replayFixes = gps
+            val chartValues = withContext(Dispatchers.Default) { makeChartValues(gps) }
+            findViewById<dev.schrammel.personal_running_tracker.view.BarChartView>(R.id.distanceProfileChart)
+                .setValues(chartValues.first)
+            findViewById<dev.schrammel.personal_running_tracker.view.BarChartView>(R.id.speedProfileChart)
+                .setValues(chartValues.second)
+            findViewById<com.google.android.material.button.MaterialButton>(R.id.replayButton)
+                .isEnabled = gps.size > 1
             val splits = withContext(Dispatchers.IO) { db.splitDao().getSplitsForRun(runId) }
 
             // Build reliability buckets off the main thread (O(n) over all fixes)
@@ -154,6 +192,18 @@ class RunDetailActivity : AppLockActivity() {
                                 )
                             )
                         }
+                        if (gps.size > 1) {
+                            val source = GeoJsonSource(
+                                REPLAY_SOURCE_ID,
+                                Feature.fromGeometry(Point.fromLngLat(gps.first().longitude, gps.first().latitude)),
+                            )
+                            replaySource = source
+                            style.addSource(source)
+                            style.addLayer(CircleLayer(REPLAY_LAYER_ID, REPLAY_SOURCE_ID).withProperties(
+                                circleColor("#1565C0"),
+                                circleRadius(7f),
+                            ))
+                        }
                         val lats = gps.map { it.latitude }
                         val lngs = gps.map { it.longitude }
                         val bounds = LatLngBounds.from(
@@ -164,6 +214,49 @@ class RunDetailActivity : AppLockActivity() {
                     }
                 }
         }
+    }
+
+    private fun toggleReplay() {
+        if (replaySource == null || replayFixes.size < 2) return
+        val button = findViewById<com.google.android.material.button.MaterialButton>(R.id.replayButton)
+        if (replayRunning) {
+            replayRunning = false
+            replayHandler.removeCallbacks(replayTick)
+            button.text = "Resume replay"
+        } else {
+            if (replayIndex >= replayFixes.size) replayIndex = 0
+            replayRunning = true
+            button.text = "Pause replay"
+            replayHandler.post(replayTick)
+        }
+    }
+
+    private fun makeChartValues(gps: List<GpsEntity>): Pair<List<Float>, List<Float>> {
+        if (gps.isEmpty()) return emptyList<Float>() to emptyList()
+        val cumulative = ArrayList<Float>(gps.size)
+        var distance = 0.0
+        for (index in gps.indices) {
+            if (index > 0) distance += distanceMeters(gps[index - 1], gps[index])
+            cumulative += distance.toFloat()
+        }
+        return downsample(cumulative) to downsample(gps.map { it.speedMetersPerSecond.coerceAtLeast(0f) })
+    }
+
+    private fun distanceMeters(a: GpsEntity, b: GpsEntity): Double {
+        val earthRadius = 6_371_000.0
+        val lat1 = Math.toRadians(a.latitude)
+        val lat2 = Math.toRadians(b.latitude)
+        val dLat = lat2 - lat1
+        val dLon = Math.toRadians(b.longitude - a.longitude)
+        val h = kotlin.math.sin(dLat / 2).let { it * it } +
+            kotlin.math.cos(lat1) * kotlin.math.cos(lat2) * kotlin.math.sin(dLon / 2).let { it * it }
+        return 2 * earthRadius * kotlin.math.asin(kotlin.math.sqrt(h.coerceIn(0.0, 1.0)))
+    }
+
+    private fun downsample(values: List<Float>, maxPoints: Int = 120): List<Float> {
+        if (values.size <= maxPoints) return values
+        val lastIndex = values.lastIndex.toDouble()
+        return (0 until maxPoints).map { index -> values[(index * lastIndex / (maxPoints - 1)).toInt()] }
     }
 
     private fun showEditDialog(db: AppDatabase, runId: Long) {
@@ -223,10 +316,16 @@ class RunDetailActivity : AppLockActivity() {
     override fun onStart() { super.onStart(); mapView.onStart() }
     override fun onResume() { super.onResume(); mapView.onResume() }
     override fun onPause() { mapView.onPause(); super.onPause() }
-    override fun onStop() { mapView.onStop(); super.onStop() }
+    override fun onStop() {
+        replayRunning = false
+        replayHandler.removeCallbacks(replayTick)
+        mapView.onStop()
+        super.onStop()
+    }
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState); mapView.onSaveInstanceState(outState)
     }
     override fun onLowMemory() { super.onLowMemory(); mapView.onLowMemory() }
     override fun onDestroy() { mapView.onDestroy(); super.onDestroy() }
+
 }
