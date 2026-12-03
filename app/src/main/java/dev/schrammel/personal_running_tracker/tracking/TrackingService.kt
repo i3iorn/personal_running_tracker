@@ -354,7 +354,7 @@ class TrackingService : Service(), SensorAdapter.Callback {
      *  When true, background location updates may be throttled; inform the user. */
     private fun isPowerSaveModeEnabled(): Boolean {
         val pm = getSystemService(Context.POWER_SERVICE) as android.os.PowerManager
-        return pm.isPowerSaveModeEnabled()
+        return pm.isPowerSaveMode
     }
 
     /** Surface degraded GPS quality on the foreground notification (spec §14). */
