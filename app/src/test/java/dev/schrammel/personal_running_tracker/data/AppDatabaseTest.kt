@@ -1,9 +1,9 @@
 package dev.schrammel.personal_running_tracker.data
 
 import android.app.Application
+import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -18,7 +18,8 @@ class AppDatabaseTest {
     @Before
     fun setUp() {
         appContext = ApplicationProvider.getApplicationContext<Application>()
-        db = AppDatabase.getInstance(appContext)
+        // Use an in-memory DB builder so tests do not require the SQLCipher native library.
+        db = Room.inMemoryDatabaseBuilder(appContext, AppDatabase::class.java).build()
     }
 
     @Test
