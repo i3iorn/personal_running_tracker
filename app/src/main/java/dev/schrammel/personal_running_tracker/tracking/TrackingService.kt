@@ -390,7 +390,7 @@ class TrackingService : Service(), SensorAdapter.Callback {
 
     private fun startLocationUpdates(profile: String) {
         if (locationListener != null) return
-        val listener = LocationListener { location: Location -> onLocationChanged(it) }
+        val listener = LocationListener { location: Location -> onLocationChanged(location) }
         locationListener = listener
         // Adapt GPS fix cadence based on current movement speed.
         val effectiveSpeed = currentSpeedForGPS()
@@ -429,8 +429,8 @@ class TrackingService : Service(), SensorAdapter.Callback {
         val stationaryThresholdMps = 0.2f
         return when {
             currentSpeedMps >= walkingThresholdMps -> baseIntervalMs
-            currentSpeedMps >= stationaryThresholdMps -> baseIntervalMs * 2f
-            else -> baseIntervalMs * 4f
+            currentSpeedMps >= stationaryThresholdMps -> baseIntervalMs * 2L
+            else -> baseIntervalMs * 4L
         }.coerceIn(1_000L, 600_000L)
     }
 
