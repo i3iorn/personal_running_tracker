@@ -308,9 +308,19 @@ class MainActivity : AppLockActivity() {
                 val diagnostics = AppDatabase.getInstance(applicationContext as Application)
                     .runDiagnosticDao().getAllDiagnostics()
                 createDocument(folder, "run_diagnostics.csv", "text/csv", exporter.exportDiagnostics(diagnostics))
+                val jsonGps = allRuns.associate { run -> run.id to db.gpsDao().getGpsForRun(run.id) }
+                val jsonSplits = allRuns.flatMap { db.splitDao().getSplitsForRun(it.id) }
+                val jsonEvents = allRuns.flatMap { db.runEventDao().getEventsForRun(it.id) }
+                createDocument(
+                    folder,
+                    "runs.json",
+                    "application/json",
+                    dev.schrammel.personal_running_tracker.data.JsonExporter().export(
+                        allRuns, jsonGps, diagnostics, jsonSplits, jsonEvents,
+                    ),
+                )
                 createDocument(folder, "tracking_tuning.csv", "text/csv", exporter.exportTuning(TrackingPreferences(this@MainActivity)))
-                val splits = allRuns.flatMap { db.splitDao().getSplitsForRun(it.id) }
-                createDocument(folder, "run_splits.csv", "text/csv", exporter.exportSplits(splits))
+                createDocument(folder, "run_splits.csv", "text/csv", exporter.exportSplits(jsonSplits))
                 val gpx = GpxExporter()
                 var gpxCount = 0
                 allRuns.forEach { run ->
@@ -326,7 +336,7 @@ class MainActivity : AppLockActivity() {
                     }
                 }
                 kotlinx.coroutines.withContext(Dispatchers.Main) {
-                    binding.statusText.text = "Exported 4 data files and $gpxCount GPX files to the selected folder."
+                    binding.statusText.text = "Exported 5 data files and $gpxCount GPX files to the selected folder."
                 }
             } catch (e: Exception) {
                 kotlinx.coroutines.withContext(Dispatchers.Main) {
