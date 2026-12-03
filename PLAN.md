@@ -33,13 +33,13 @@ Priorities follow the privacy-first philosophy: data stays on-device, no social 
 ## Category 5: Feature Enhancements (local-only)
 
 1. **Import history** — the GPX picker now accepts multiple local files; imports are processed independently, each run and GPS set commits atomically, and failures are summarized.
-2. **Personal records** — automatic best-effort tracking from local data.
+2. **Personal records** — implemented: run finalization updates a local incremental cache across user-configured distances, and statistics displays records.
 3. **Export formats** — GPX/CSV export already present; add JSON.
 4. **Widget support** — home-screen widget for tracking status (no data leave device).
 
 ## Execution order
 
-The user asked: implement recommendations in strict priority order, committing after each point. Category 5 item 1 (bulk local GPX import) is implemented. SQLCipher and archive cryptography instrumentation tests compile but still require a device/emulator to execute. Robolectric uses SDK 35. The project currently has no coverage report, so the 95%+ target still needs instrumentation and measurement. The next item is Category 5 item 2 (personal records).
+The user asked: implement recommendations in strict priority order, committing after each point. Category 5 items 1–2 are implemented. SQLCipher and archive cryptography instrumentation tests compile but still require a device/emulator to execute. Robolectric uses SDK 35. The project currently has no coverage report, so the 95%+ target still needs instrumentation and measurement. The next item is Category 5 item 3 (JSON export).
 
 ## Verification
 
