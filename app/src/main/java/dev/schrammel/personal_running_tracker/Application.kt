@@ -27,6 +27,13 @@ class RunningTrackerApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        // Load native SQLCipher library before any database access.
+        // Wrapped in try/catch since Robolectric tests may not have it.
+        try {
+            System.loadLibrary("sqlcipher")
+        } catch (e: Exception) {
+            // Native lib unavailable (e.g., Robolectric/emulator); continue
+        }
         // Write startup marker on every onCreate
         writeStartMarker()
         try {
