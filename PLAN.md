@@ -11,8 +11,8 @@ Priorities follow the privacy-first philosophy: data stays on-device, no social 
 
 ## Category 2: Performance & Battery
 
-1. **Fix TrackingService battery drain** — batch GPS fixes (already clamped), use `PowerManager` wake locks with timeout, respect Doze/Mignore modes.
-2. **Reduce location polling** — adaptive GPS interval based on current speed (high accuracy vs. saver profiles already exist).
+1. **Fix TrackingService battery drain** — implemented bounded partial wake locks, batched GPS callbacks, power-saver-aware GPS requests, adaptive intervals, and cleanup when tracking ends.
+2. **Reduce location polling** — implemented adaptive GPS interval based on profile and movement speed, with relaxed stationary and walking intervals.
 3. **Sensor fusion efficiency** — batch sensor reads instead of per-frame sampling.
 4. **Chart rendering** — use canvas pre-rendering for large charts instead of per-frame recompute.
 
