@@ -84,6 +84,25 @@ class TrackingPreferencesTest {
     }
 
     @Test
+    fun `unit preferences use enums and reject invalid stored values`() {
+        val context = ApplicationProvider.getApplicationContext<Application>()
+        val raw = context.getSharedPreferences("personal_running_tracker_prefs", android.content.Context.MODE_PRIVATE)
+        raw.edit().putString("distance_unit", "yards").putString("pace_unit", "unknown")
+            .putString("speed_display_mode", "teleport").commit()
+
+        assertEquals(DistanceUnit.KILOMETERS, prefs.distanceUnit)
+        assertEquals(PaceUnit.MIN_PER_KM, prefs.paceUnit)
+        assertEquals(SpeedDisplayMode.PACE, prefs.speedDisplayMode)
+
+        prefs.distanceUnit = DistanceUnit.MILES
+        prefs.paceUnit = PaceUnit.MIN_PER_MILE
+        prefs.speedDisplayMode = SpeedDisplayMode.SPEED
+        assertEquals("MILES", raw.getString("distance_unit", null))
+        assertEquals("MIN_PER_MILE", raw.getString("pace_unit", null))
+        assertEquals("SPEED", raw.getString("speed_display_mode", null))
+    }
+
+    @Test
     fun testRunSpeedPauseThresholdKmhClampsToRange() {
         assertEquals(30f, prefs.runSpeedPauseThresholdKmh, 0.01f)
         prefs.runSpeedPauseThresholdKmh = 10f   // below floor
