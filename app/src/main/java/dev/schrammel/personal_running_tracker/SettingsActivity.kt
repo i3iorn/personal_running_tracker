@@ -285,6 +285,9 @@ class SettingsActivity : AppLockActivity() {
 
             header.addView(titleView)
             header.addView(chevron)
+            header.isFocusable = true
+            header.isClickable = true
+            header.contentDescription = "$title settings section, collapsed"
 
             val content = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
@@ -302,6 +305,7 @@ class SettingsActivity : AppLockActivity() {
                 val expanded = content.visibility == View.VISIBLE
                 content.visibility = if (expanded) View.GONE else View.VISIBLE
                 chevron.text = if (expanded) "▶" else "▼"
+                header.contentDescription = "$title settings section, ${if (expanded) "collapsed" else "expanded"}"
             }
         }
 
@@ -336,6 +340,7 @@ class SettingsActivity : AppLockActivity() {
     private fun choice(labelText: String, options: List<String>, get: () -> String, set: (String) -> Unit, help: String? = null) {
         content().addView(labelView(labelText, help))
         content().addView(Spinner(this).apply {
+            contentDescription = labelText
             adapter = ArrayAdapter(this@SettingsActivity,
                 android.R.layout.simple_spinner_dropdown_item, options)
             setSelection(options.indexOf(get()).coerceAtLeast(0))
@@ -351,6 +356,7 @@ class SettingsActivity : AppLockActivity() {
     private fun switch(labelText: String, get: () -> Boolean, set: (Boolean) -> Unit, help: String? = null) {
         content().addView(labelView(labelText, help))
         content().addView(SwitchMaterial(this).apply {
+            contentDescription = labelText
             isChecked = get()
             setOnCheckedChangeListener { _, checked -> set(checked) }
         })
@@ -359,6 +365,7 @@ class SettingsActivity : AppLockActivity() {
     private fun seek(labelText: String, min: Int, max: Int, get: () -> Int, set: (Int) -> Unit, help: String? = null) {
         content().addView(labelView(labelText, help))
         content().addView(SeekBar(this).apply {
+            contentDescription = labelText
             this.max = max - min
             progress = (get() - min).coerceIn(0, this.max)
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
@@ -393,6 +400,7 @@ class SettingsActivity : AppLockActivity() {
             setTextColor(resources.getColor(R.color.rt_on_surface_variant, theme))
         }
         val bar = SeekBar(this).apply {
+            contentDescription = labelText
             val steps = ((maxVal - minVal) / stepVal).toInt().coerceAtLeast(1)
             max = steps
             progress = (((get() - minVal) / stepVal).toInt().coerceIn(0, steps))
@@ -418,6 +426,7 @@ class SettingsActivity : AppLockActivity() {
     private fun text(labelText: String, get: () -> String, set: (String) -> Unit, help: String? = null) {
         content().addView(labelView(labelText, help))
         content().addView(EditText(this).apply {
+            contentDescription = labelText
             setText(get())
             setOnFocusChangeListener { _, hasFocus -> if (!hasFocus) set(text.toString()) }
         })

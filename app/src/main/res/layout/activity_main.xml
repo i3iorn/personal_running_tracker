@@ -32,7 +32,8 @@
             android:layout_marginTop="4dp"
             android:text="Ready"
             android:textColor="@color/rt_on_surface_variant"
-            android:textSize="14sp" />
+            android:textSize="14sp"
+            android:accessibilityLiveRegion="polite" />
     </LinearLayout>
 
     <com.google.android.material.card.MaterialCardView

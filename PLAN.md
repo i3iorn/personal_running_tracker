@@ -28,7 +28,7 @@ Priorities follow the privacy-first philosophy: data stays on-device, no social 
 1. **Onboarding flow** — added one-time first-run guidance that explains Start, location permission, foreground tracking, saving, and local-only history.
 2. **Run detail polish** — added sampled cumulative-distance and GPS-speed profiles plus a marker that replays saved GPS fixes; route map and split/event details remain.
 3. **Settings reorganization** — added search that filters matching settings sections; sections remain collapsible when browsing normally.
-4. **Accessibility** — content descriptions, large text support.
+4. **Accessibility** — added screen-reader labels and expanded/collapsed state to settings controls, a live status announcement, chart/route descriptions, and focusable settings headers; layouts use scalable `sp` text.
 
 ## Category 5: Feature Enhancements (local-only)
 
@@ -39,7 +39,7 @@ Priorities follow the privacy-first philosophy: data stays on-device, no social 
 
 ## Execution order
 
-The user asked: implement recommendations in strict priority order, committing after each point. Category 4 items 1–3 are implemented. SQLCipher and archive cryptography instrumentation tests compile but still require a device/emulator to execute. Robolectric uses SDK 35. The project currently has no coverage report, so the 95%+ target still needs instrumentation and measurement. The next item is Category 4 item 4 (accessibility).
+The user asked: implement recommendations in strict priority order, committing after each point. Categories 1, 2, and 4 are implemented. SQLCipher and archive cryptography instrumentation tests compile but still require a device/emulator to execute. Robolectric uses SDK 35. The project currently has no coverage report, so the 95%+ target still needs instrumentation and measurement. The next item is Category 5 item 1 (bulk local import).
 
 ## Verification
 
