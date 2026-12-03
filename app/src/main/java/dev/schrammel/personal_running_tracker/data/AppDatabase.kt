@@ -1,12 +1,19 @@
 package dev.schrammel.personal_running_tracker.data
 
 import android.app.Application
+import android.content.Context
+import android.database.SQLException
+import android.database.sqlite.SQLiteOpenHelper
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.TypeConverters
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
+import net.sqlcipher.database.SupportFactory
+import net.sqlcipher.database.SupportSQLiteOpenHelper
+import net.sqlcipher.database.SupportSQLiteOpenHelper.Factory
+import net.sqlcipher.database.SupportSQLiteOpenHelper.Configuration
 
 @TypeConverters(Converters::class)
 @Database(entities = [RunEntity::class, GpsEntity::class, SensorEntity::class, EstimatedPositionEntity::class, RunDiagnostic::class, SplitEntity::class, RunStateEntity::class, RunEvent::class, PersonalRecordCache::class], version = 5, exportSchema = false)
@@ -26,9 +33,7 @@ abstract class AppDatabase : RoomDatabase() {
 
         fun getInstance(context: Application): AppDatabase {
             return INSTANCE ?: synchronized(this) {
-                INSTANCE ?: buildDatabase(context).also { instance ->
-                    INSTANCE = instance
-                }
+                INSTANCE ?: buildDatabase(context).also { instance -> INSTANCE = instance }
             }
         }
 
@@ -48,8 +53,13 @@ abstract class AppDatabase : RoomDatabase() {
             )
                 .addMigrations(MIGRATION_4_5)
                 .fallbackToDestructiveMigration()
-                // NOTE: Schema bumps (e.g. v6) WIPE user data via destructive migration.
-                // Prefer adding new state to TrackingPreferences instead of new Room columns.
+                .openHelperFactory(object : Factory() {
+                    override fun create(configuration: Configuration): SupportSQLiteOpenHelper {
+                        val encKeyManager = EncryptionKeyManager.getInstance(context)
+                        val passphrase = encKeyManager.getPassphrase()
+                        return SupportFactory(passphrase).create(configuration)
+                    }
+                })
                 .build()
         }
 
@@ -59,16 +69,10 @@ abstract class AppDatabase : RoomDatabase() {
                 db.execSQL("ALTER TABLE runs ADD COLUMN runningDurationSeconds INTEGER NOT NULL DEFAULT 0")
                 db.execSQL("ALTER TABLE runs ADD COLUMN walkingDurationSeconds INTEGER NOT NULL DEFAULT 0")
                 db.execSQL(
-                    "CREATE TABLE IF NOT EXISTS run_events (" +
-                        "id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
-                        "runId INTEGER NOT NULL, timestamp INTEGER NOT NULL, " +
-                        "label TEXT NOT NULL, type TEXT NOT NULL)"
+                    "CREATE TABLE IF NOT EXISTS run_events (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, runId INTEGER NOT NULL, timestamp INTEGER NOT NULL, label TEXT NOT NULL, type TEXT NOT NULL)"
                 )
                 db.execSQL(
-                    "CREATE TABLE IF NOT EXISTS pr_cache (" +
-                        "distanceMeters REAL NOT NULL, bestSeconds INTEGER NOT NULL, " +
-                        "runId INTEGER NOT NULL, updatedAt INTEGER NOT NULL, " +
-                        "PRIMARY KEY(distanceMeters))"
+                    "CREATE TABLE IF NOT EXISTS pr_cache (distanceMeters REAL NOT NULL, bestSeconds INTEGER NOT NULL, runId INTEGER NOT NULL, updatedAt INTEGER NOT NULL, PRIMARY KEY(distanceMeters))"
                 )
             }
         }
