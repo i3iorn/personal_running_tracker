@@ -342,6 +342,7 @@ class TrackingService : Service(), SensorAdapter.Callback {
         startForegroundIfNeeded()
         startLocationUpdates(trackingProfile)
         startSensorUpdates()
+        publishWidgetStatus()
     }
 
     private fun getBatteryLevel(): Int? {
@@ -547,6 +548,7 @@ class TrackingService : Service(), SensorAdapter.Callback {
         // Partial wake lock while actually moving; released when stationary/paused (ultra #13)
         updateWakeLock(moving)
         if (isRunning) updateNotificationText(accuracy)
+        publishWidgetStatus()
         lastLat = lat
         lastLng = lng
 
@@ -610,6 +612,7 @@ class TrackingService : Service(), SensorAdapter.Callback {
         isPaused = true
         stopLocationUpdates()
         stopSensorUpdates()
+        publishWidgetStatus()
     }
 
     private fun resumeRun() {
@@ -621,6 +624,7 @@ class TrackingService : Service(), SensorAdapter.Callback {
         segmentStartMs = System.currentTimeMillis()
         startLocationUpdates(trackingProfile)
         startSensorUpdates()
+        publishWidgetStatus()
     }
 
     private fun finishRun() {
@@ -634,6 +638,7 @@ class TrackingService : Service(), SensorAdapter.Callback {
         isRunning = false
         isPaused = false
         updateWakeLock(false)
+        publishWidgetStatus(elapsedMs, distanceOverride = currentDistanceMeters())
         stopLocationUpdates()
         stopSensorUpdates()
         val distance = currentDistanceMeters()
@@ -774,6 +779,7 @@ class TrackingService : Service(), SensorAdapter.Callback {
     private fun discardRun() {
         isRunning = false
         isPaused = false
+        publishWidgetStatus(0L, 0.0)
         synchronized(pendingGps) { pendingGps.clear() }  // discarded run must not persist queued fixes
         stopLocationUpdates()
         stopSensorUpdates()
@@ -781,6 +787,20 @@ class TrackingService : Service(), SensorAdapter.Callback {
         serviceScope.launch { database.runStateDao().clear() }
         stopForeground(0)
         stopSelf()
+    }
+
+    private fun publishWidgetStatus(elapsedOverride: Long? = null, distanceOverride: Double? = null) {
+        val state = when {
+            !isRunning -> "Ready"
+            isPaused -> "Paused"
+            else -> "Tracking"
+        }
+        dev.schrammel.personal_running_tracker.TrackingStatusWidget.publish(
+            this,
+            state,
+            elapsedOverride ?: currentElapsedMs(),
+            distanceOverride ?: currentDistanceMeters(),
+        )
     }
 
     /** Mid-run marker (aid station, crew stop) — recorded without pausing (ultra #9). */
