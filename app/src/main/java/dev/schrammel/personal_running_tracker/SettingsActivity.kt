@@ -30,6 +30,13 @@ class SettingsActivity : AppLockActivity() {
     private lateinit var container: LinearLayout
     private lateinit var scrollView: ScrollView
     private var currentSectionContent: LinearLayout? = null
+    private data class SettingsSection(
+        val title: String,
+        val root: LinearLayout,
+        val content: LinearLayout,
+        val chevron: TextView,
+    )
+    private val sections = mutableListOf<SettingsSection>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -38,6 +45,39 @@ class SettingsActivity : AppLockActivity() {
         container = findViewById(R.id.settingsContainer)
         scrollView = findViewById(R.id.settingsScroll)
         buildAll()
+        findViewById<EditText>(R.id.settingsSearch).addTextChangedListener(
+            object : android.text.TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) =
+                    filterSections(s?.toString().orEmpty())
+                override fun afterTextChanged(s: android.text.Editable?) = Unit
+            },
+        )
+    }
+
+    private fun filterSections(query: String) {
+        val term = query.trim()
+        sections.forEach { section ->
+            val matches = term.isEmpty() || section.title.contains(term, ignoreCase = true) ||
+                (0 until section.content.childCount).any { index ->
+                    val child = section.content.getChildAt(index)
+                    when (child) {
+                        is TextView -> child.text.contains(term, ignoreCase = true)
+                        is Spinner -> (0 until (child.adapter?.count ?: 0)).any { item ->
+                            child.adapter.getItem(item)?.toString()?.contains(term, ignoreCase = true) == true
+                        }
+                        else -> false
+                    }
+                }
+            section.root.visibility = if (matches) View.VISIBLE else View.GONE
+            if (term.isNotEmpty() && matches) {
+                section.content.visibility = View.VISIBLE
+                section.chevron.text = "▼"
+            } else if (term.isEmpty()) {
+                section.content.visibility = View.GONE
+                section.chevron.text = "▶"
+            }
+        }
     }
 
     private fun buildAll() {
@@ -254,6 +294,7 @@ class SettingsActivity : AppLockActivity() {
             section.addView(header)
             section.addView(content)
             container.addView(section)
+            sections += SettingsSection(title, section, content, chevron)
 
             currentSectionContent = content
 
