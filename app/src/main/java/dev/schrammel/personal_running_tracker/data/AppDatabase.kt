@@ -7,6 +7,7 @@ import androidx.room.RoomDatabase
 import androidx.room.TypeConverters
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
+import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
 
 @TypeConverters(Converters::class)
 @Database(entities = [RunEntity::class, GpsEntity::class, SensorEntity::class, EstimatedPositionEntity::class, RunDiagnostic::class, SplitEntity::class, RunStateEntity::class, RunEvent::class, PersonalRecordCache::class], version = 5, exportSchema = false)
@@ -39,13 +40,27 @@ abstract class AppDatabase : RoomDatabase() {
         }
 
         private fun buildDatabase(context: Application): AppDatabase {
-            return Room.databaseBuilder(
+            val encryption = DatabaseEncryption.prepare(context)
+            val builder = Room.databaseBuilder(
                 context,
                 AppDatabase::class.java,
                 "personal_running_tracker.db"
             )
                 .addMigrations(MIGRATION_4_5)
-                .build()
+
+            encryption.passphrase?.let { passphrase ->
+                builder.openHelperFactory(SupportOpenHelperFactory(passphrase))
+            }
+            encryption.plaintextBackup?.let { backup ->
+                builder.addCallback(object : RoomDatabase.Callback() {
+                    override fun onOpen(db: SupportSQLiteDatabase) {
+                        // Keep the plaintext source until the encrypted database is opened
+                        // successfully, including Room schema migrations.
+                        backup.delete()
+                    }
+                })
+            }
+            return builder.build()
         }
 
         /** Preserves existing data: new columns default to 0, new tables start empty. */

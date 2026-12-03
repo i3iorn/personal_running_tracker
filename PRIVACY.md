@@ -14,7 +14,8 @@ No personal data is collected, transmitted, or stored remotely. All data generat
 
 ## Storage
 
-- All runs, GPS points, sensor data, and settings are stored locally in a SQLite database via Room.
+- All runs, GPS points, sensor data, and settings are stored locally in a SQLCipher-encrypted SQLite database via Room. A random per-install database passphrase is wrapped with an Android Keystore key.
+- Existing plaintext databases are encrypted in place through a verified copy; the plaintext source is retained until Room opens the encrypted database successfully.
 - Database path: `personal_running_tracker.db` in the app's private data directory.
 - Backup is disabled (`android:allowBackup="false"`).
 - Exported GPX/backup files are written to app-private external storage only; the user controls where they go.

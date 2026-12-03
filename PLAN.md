@@ -5,7 +5,7 @@ Priorities follow the privacy-first philosophy: data stays on-device, no social 
 ## Category 1: Privacy & Security (current focus)
 
 1. **Document privacy posture** — create PRIVACY.md (done).
-2. **Encrypt the local database (SQLCipher)** — pending. Re-enable only with an explicit migration from existing plaintext databases, an Android Keystore protected per-install key, and a backup/restore design that preserves recoverability. The incomplete SQLCipher wiring was removed because it used a hardcoded shared passphrase and could not open existing plaintext databases.
+2. **Encrypt the local database (SQLCipher)** — implemented with a random per-install passphrase wrapped by Android Keystore and a verified migration for plaintext and prior shared-key databases. The plaintext source is retained until Room opens the encrypted database successfully.
 3. **Harden backup export** — password-protect backup ZIP/GPX archives, restrict backup directory access, use scoped storage aware export.
 4. **Local authentication** — optional device PIN/pattern lock for the app (settings toggle).
 
@@ -39,7 +39,7 @@ Priorities follow the privacy-first philosophy: data stays on-device, no social 
 
 ## Execution order
 
-The user asked: implement recommendations in strict priority order, committing after each point. Next step is Category 1 item 2 (SQLCipher), but note it currently breaks 39 Robolectric tests due to missing native libs in the test environment; wire the factory only after test setup is updated (or skip encryption in tests).
+The user asked: implement recommendations in strict priority order, committing after each point. The SQLCipher migration skips native loading under Robolectric; an Android instrumentation test is included for encryption and data preservation. The next item is Category 1 item 3 (password-protected backup export).
 
 ## Verification
 

@@ -1,6 +1,8 @@
 package dev.schrammel.personal_running_tracker.data
 
 import android.content.Context
+import android.database.sqlite.SQLiteDatabase as FrameworkSQLiteDatabase
+import net.zetetic.database.sqlcipher.SQLiteDatabase as CipherSQLiteDatabase
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -8,7 +10,9 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -118,5 +122,48 @@ class TrackerDatabaseInstrumentedTest {
         assertEquals(2, splits.size)
         assertEquals(1, splits[0].splitNumber) // ordered by splitNumber
         assertEquals(-3.0, splits[1].elevationChangeMeters, 0.01)
+    }
+
+    @Test
+    fun plaintextDatabaseIsEncryptedAndPreservedBeforeRoomOpensIt() {
+        AppDatabase.closeInstance()
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val databaseFile = context.getDatabasePath("personal_running_tracker.db")
+        val backupFile = java.io.File(databaseFile.parentFile, databaseFile.name + ".plaintext-before-encryption")
+        val tempFile = java.io.File(databaseFile.parentFile, databaseFile.name + ".cipher-migration")
+        context.deleteDatabase(databaseFile.name)
+        backupFile.delete()
+        tempFile.delete()
+
+        val plain = FrameworkSQLiteDatabase.openOrCreateDatabase(databaseFile, null)
+        plain.execSQL("CREATE TABLE migration_probe (value TEXT NOT NULL)")
+        plain.execSQL("INSERT INTO migration_probe(value) VALUES ('preserved')")
+        plain.version = 5
+        plain.close()
+
+        val state = DatabaseEncryption.prepare(context)
+        val passphrase = requireNotNull(state.passphrase)
+        assertEquals(passphrase.toList(), DatabaseKeyManager.getPassphrase(context).toList())
+        assertTrue("The original plaintext database is retained until Room opens the encrypted copy", backupFile.exists())
+        assertFalse(databaseFile.readBytes().take(16).toByteArray().contentEquals("SQLite format 3\u0000".toByteArray()))
+
+        val encrypted = CipherSQLiteDatabase.openDatabase(
+            databaseFile.absolutePath,
+            passphrase,
+            null,
+            CipherSQLiteDatabase.OPEN_READONLY,
+            null,
+            null,
+        )
+        try {
+            encrypted.rawQuery("SELECT value FROM migration_probe", emptyArray<String>()).use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals("preserved", cursor.getString(0))
+            }
+        } finally {
+            encrypted.close()
+            backupFile.delete()
+            context.deleteDatabase(databaseFile.name)
+        }
     }
 }

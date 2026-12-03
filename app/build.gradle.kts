@@ -110,6 +110,7 @@ dependencies {
     implementation("androidx.room:room-runtime:2.8.5")
     implementation("androidx.room:room-ktx:2.8.5")
     implementation("androidx.sqlite:sqlite:2.7.0")
+    implementation("net.zetetic:sqlcipher-android:4.21.0@aar")
     ksp("androidx.room:room-compiler:2.8.5")
     implementation("org.maplibre.gl:android-sdk:13.8.0")
     testImplementation("androidx.test.ext:junit:1.1.5")
