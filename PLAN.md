@@ -21,7 +21,7 @@ Priorities follow the privacy-first philosophy: data stays on-device, no social 
 1. **Room version alignment & migrations** — schema remains monotonic at v5; added a data-preserving 3→4 migration for crash-recovery state alongside 4→5; destructive fallback is removed.
 2. **Type safety** — unit settings now use enums with safe fallback when persisted preferences contain invalid or legacy values; numeric tuning inputs remain range-clamped.
 3. **Dependency hygiene** — removed unused lifecycle ViewModel runtime dependencies; OWASP dependency-check remains configured with runtime-only scanning and a CVSS threshold.
-4. **Testing coverage** — Robolectric is pinned to SDK 35; 203 unit tests pass. The 95%+ coverage target remains unverified because no coverage instrumentation/report is configured.
+4. **Testing coverage** — Robolectric is pinned to SDK 35; 204 unit tests pass with debug JaCoCo reporting enabled. Current line coverage is 17.4% (919/5,270), below the 95%+ target; substantial additional tests remain necessary.
 
 ## Category 4: UX
 
@@ -39,9 +39,10 @@ Priorities follow the privacy-first philosophy: data stays on-device, no social 
 
 ## Execution order
 
-The user asked: implement recommendations in strict priority order, committing after each point. All planned implementation items are complete. Outstanding verification: SQLCipher and archive cryptography instrumentation tests compile but still need a device/emulator run; Robolectric is pinned to SDK 35; 204 unit tests pass. The 95%+ coverage target remains unverified because no coverage report is configured.
+The user asked: implement recommendations in strict priority order, committing after each point. All planned feature and code items are implemented. The coverage goal remains in progress: a report now measures 17.4% line coverage (919/5,270), so 95%+ is not achieved. SQLCipher and archive cryptography instrumentation tests compile but still need a device/emulator run; Robolectric is pinned to SDK 35; 204 unit tests pass.
 
 ## Verification
 
+- `./gradlew :app:createDebugUnitTestCoverageReport` passes; current line coverage is 17.4%.
 - `./gradlew testDebugUnitTest` passes (204 unit tests); `assembleDebug` passes.
 - Changes are being pushed at the user's explicit request.
