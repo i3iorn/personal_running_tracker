@@ -11,6 +11,7 @@ import android.widget.Spinner
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import com.google.android.material.switchmaterial.SwitchMaterial
+import dev.schrammel.personal_running_tracker.BuildConfig
 import dev.schrammel.personal_running_tracker.settings.TrackingPreferences
 import java.util.Locale
 

@@ -5,7 +5,7 @@ Priorities follow the privacy-first philosophy: data stays on-device, no social 
 ## Category 1: Privacy & Security (current focus)
 
 1. **Document privacy posture** — create PRIVACY.md (done).
-2. **Encrypt the local database (SQLCipher)** — add `net.zetetic:android-database-sqlcipher:4.5.4`, load native `libsqlcipher.so` via `System.loadLibrary`, wire `SupportFactory` into Room. Replace constant-salt passphrase with Android Keystore.
+2. **Encrypt the local database (SQLCipher)** — pending. Re-enable only with an explicit migration from existing plaintext databases, an Android Keystore protected per-install key, and a backup/restore design that preserves recoverability. The incomplete SQLCipher wiring was removed because it used a hardcoded shared passphrase and could not open existing plaintext databases.
 3. **Harden backup export** — password-protect backup ZIP/GPX archives, restrict backup directory access, use scoped storage aware export.
 4. **Local authentication** — optional device PIN/pattern lock for the app (settings toggle).
 

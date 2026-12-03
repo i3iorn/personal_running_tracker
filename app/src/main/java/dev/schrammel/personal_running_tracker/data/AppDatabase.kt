@@ -1,19 +1,12 @@
 package dev.schrammel.personal_running_tracker.data
 
 import android.app.Application
-import android.content.Context
-import android.database.SQLException
-import android.database.sqlite.SQLiteOpenHelper
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.TypeConverters
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
-import net.sqlcipher.database.SupportFactory
-import net.sqlcipher.database.SupportSQLiteOpenHelper
-import net.sqlcipher.database.SupportSQLiteOpenHelper.Factory
-import net.sqlcipher.database.SupportSQLiteOpenHelper.Configuration
 
 @TypeConverters(Converters::class)
 @Database(entities = [RunEntity::class, GpsEntity::class, SensorEntity::class, EstimatedPositionEntity::class, RunDiagnostic::class, SplitEntity::class, RunStateEntity::class, RunEvent::class, PersonalRecordCache::class], version = 5, exportSchema = false)
@@ -52,14 +45,6 @@ abstract class AppDatabase : RoomDatabase() {
                 "personal_running_tracker.db"
             )
                 .addMigrations(MIGRATION_4_5)
-                .fallbackToDestructiveMigration()
-                .openHelperFactory(object : Factory() {
-                    override fun create(configuration: Configuration): SupportSQLiteOpenHelper {
-                        val encKeyManager = EncryptionKeyManager.getInstance(context)
-                        val passphrase = encKeyManager.getPassphrase()
-                        return SupportFactory(passphrase).create(configuration)
-                    }
-                })
                 .build()
         }
 

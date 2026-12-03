@@ -9,6 +9,19 @@ plugins {
     id("org.owasp.dependencycheck") version "12.1.0"
 }
 
+val releaseSigningValues = mapOf(
+    "RELEASE_KEYSTORE_FILE" to System.getenv("RELEASE_KEYSTORE_FILE"),
+    "RELEASE_KEY_ALIAS" to System.getenv("RELEASE_KEY_ALIAS"),
+    "RELEASE_KEY_PASSWORD" to System.getenv("RELEASE_KEY_PASSWORD"),
+    "RELEASE_KEYSTORE_PASSWORD" to System.getenv("RELEASE_KEYSTORE_PASSWORD")
+)
+if (gradle.startParameter.taskNames.any { it.contains("release", ignoreCase = true) }) {
+    val missingSigningValues = releaseSigningValues.filterValues { it.isNullOrBlank() }.keys
+    check(missingSigningValues.isEmpty()) {
+        "Release signing requires these environment variables: ${missingSigningValues.joinToString()}"
+    }
+}
+
 dependencyCheck {
     // Scan only what the APK actually ships (runtime classpaths). Scanning
     // build-time configurations produced endless filename-heuristic false
@@ -53,10 +66,10 @@ android {
 
     signingConfigs {
         create("release") {
-            storeFile = File(System.getenv("RELEASE_KEYSTORE_FILE") ?: "release.keystore")
-            keyAlias = System.getenv("RELEASE_KEY_ALIAS") ?: "personal_running_tracker"
-            keyPassword = System.getenv("RELEASE_KEY_PASSWORD") ?: "do-not-leak"
-            storePassword = System.getenv("RELEASE_KEYSTORE_PASSWORD") ?: "do-not-leak"
+            storeFile = File(releaseSigningValues.getValue("RELEASE_KEYSTORE_FILE").orEmpty())
+            keyAlias = releaseSigningValues.getValue("RELEASE_KEY_ALIAS").orEmpty()
+            keyPassword = releaseSigningValues.getValue("RELEASE_KEY_PASSWORD").orEmpty()
+            storePassword = releaseSigningValues.getValue("RELEASE_KEYSTORE_PASSWORD").orEmpty()
         }
     }
 
@@ -77,6 +90,7 @@ android {
         }
 
     buildFeatures {
+        buildConfig = true
         viewBinding = true
     }
 
@@ -95,11 +109,10 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-viewmodel-ktx:2.11.0")
     implementation("androidx.room:room-runtime:2.8.5")
     implementation("androidx.room:room-ktx:2.8.5")
+    implementation("androidx.sqlite:sqlite:2.7.0")
     ksp("androidx.room:room-compiler:2.8.5")
     implementation("org.maplibre.gl:android-sdk:13.8.0")
-        implementation("net.zetetic:android-database-sqlcipher:4.5.4")
-        implementation("androidx.sqlite:sqlite:2.7.0")
-        testImplementation("androidx.test.ext:junit:1.1.5")
+    testImplementation("androidx.test.ext:junit:1.1.5")
     testImplementation("org.robolectric:robolectric:4.18")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.8.1")
     androidTestImplementation("androidx.test.ext:junit:1.1.5")
