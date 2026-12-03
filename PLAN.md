@@ -25,7 +25,7 @@ Priorities follow the privacy-first philosophy: data stays on-device, no social 
 
 ## Category 4: UX
 
-1. **Onboarding flow** — first-run guidance for the Start button and permissions.
+1. **Onboarding flow** — added one-time first-run guidance that explains Start, location permission, foreground tracking, saving, and local-only history.
 2. **Run detail polish** — distance/speed charts, splits, per-run GPS playback.
 3. **Settings reorganization** — collapsible sections, search (recent work already did collapse).
 4. **Accessibility** — content descriptions, large text support.
@@ -39,7 +39,7 @@ Priorities follow the privacy-first philosophy: data stays on-device, no social 
 
 ## Execution order
 
-The user asked: implement recommendations in strict priority order, committing after each point. Categories 1 and 2 and Category 3 items 1–3 are implemented. SQLCipher and archive cryptography instrumentation tests compile but still require a device/emulator to execute. Robolectric uses SDK 35. The project currently has no coverage report, so the 95%+ target still needs instrumentation and measurement. The next item is Category 4 item 1 (onboarding).
+The user asked: implement recommendations in strict priority order, committing after each point. Category 4 item 1 (onboarding) is implemented. SQLCipher and archive cryptography instrumentation tests compile but still require a device/emulator to execute. Robolectric uses SDK 35. The project currently has no coverage report, so the 95%+ target still needs instrumentation and measurement. The next item is Category 4 item 2 (run detail charts and GPS replay).
 
 ## Verification
 

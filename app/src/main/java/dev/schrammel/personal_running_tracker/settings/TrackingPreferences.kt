@@ -57,6 +57,10 @@ class TrackingPreferences(context: Context) {
         get() = prefs.getBoolean("app_lock_enabled", false)
         set(value) { prefs.edit().putBoolean("app_lock_enabled", value).apply() }
 
+    var onboardingShown: Boolean
+        get() = prefs.getBoolean("onboarding_shown", false)
+        set(value) { prefs.edit().putBoolean("onboarding_shown", value).apply() }
+
     var algorithmVersion: String
         get() = prefs.getString("tracking_algorithm_version", "1.0.0") ?: "1.0.0"
         set(value) { prefs.edit().putString("tracking_algorithm_version", value).apply() }

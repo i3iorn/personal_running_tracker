@@ -20,6 +20,7 @@ import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.app.AlertDialog
 import androidx.core.content.ContextCompat
 import androidx.documentfile.provider.DocumentFile
 import android.app.Application
@@ -259,6 +260,25 @@ class MainActivity : AppLockActivity() {
             Context.BIND_AUTO_CREATE
         )
         uiHandler.post(uiTicker)
+        showFirstRunGuidance()
+    }
+
+    private fun showFirstRunGuidance() {
+        val prefs = TrackingPreferences(this)
+        if (prefs.onboardingShown) return
+        AlertDialog.Builder(this)
+            .setTitle("Your first run")
+            .setMessage(
+                "Tap Start to begin tracking. Android will ask for location permission; " +
+                    "location is recorded only while a run is active. Keep the notification " +
+                    "visible during a run, and tap Finish to save it. Your history stays on this device."
+            )
+            .setNegativeButton("Later") { _, _ -> prefs.onboardingShown = true }
+            .setPositiveButton("Start a run") { _, _ ->
+                prefs.onboardingShown = true
+                startRun()
+            }
+            .show()
     }
 
     override fun onDestroy() {
