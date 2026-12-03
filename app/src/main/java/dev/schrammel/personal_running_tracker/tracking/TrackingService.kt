@@ -197,17 +197,25 @@ class TrackingService : Service(), SensorAdapter.Callback {
     /** Low battery strategy: auto-switch to Saver to stretch the remaining charge. */
     private suspend fun maybeAutoSwitchToSaver() {
         val level = currentBatteryPct ?: return
-        if (level <= prefs.lowBatteryThresholdPercent && trackingProfile != "Saver" && isRunning && !isPaused) {
+        val inPowerSave = isPowerSaveModeEnabled()
+        if (trackingProfile != "Saver" && isRunning && !isPaused &&
+            (level <= prefs.lowBatteryThresholdPercent || inPowerSave)
+        ) {
             trackingProfile = "Saver"
             prefs.trackingProfile = "Saver"
             stopLocationUpdates()
             startLocationUpdates(trackingProfile)
             val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            val reason = if (inPowerSave) {
+                "Device power save active — switched to Battery Saver"
+            } else {
+                "Low battery ($level%) — switched to Battery Saver"
+            }
             manager.notify(
                 1,
                 NotificationCompat.Builder(this, "tracking_service_channel")
                     .setContentTitle("Personal Running Tracker")
-                    .setContentText("Low battery ($level%) — switched to Battery Saver")
+                    .setContentText(reason)
                     .setSmallIcon(dev.schrammel.personal_running_tracker.R.drawable.ic_runner)
                     .setOngoing(true)
                     .build()
@@ -340,6 +348,13 @@ class TrackingService : Service(), SensorAdapter.Callback {
         val bm = getSystemService(Context.BATTERY_SERVICE) as android.os.BatteryManager
         val level = bm.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY)
         return if (level in 1..100) level else null
+    }
+
+    /** Returns whether the device is currently in Power Save Mode.
+     *  When true, background location updates may be throttled; inform the user. */
+    private fun isPowerSaveModeEnabled(): Boolean {
+        val pm = getSystemService(Context.POWER_SERVICE) as android.os.PowerManager
+        return pm.isPowerSaveModeEnabled()
     }
 
     /** Surface degraded GPS quality on the foreground notification (spec §14). */
