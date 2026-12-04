@@ -30,6 +30,7 @@ data class RunEntity(
     val endWeatherSummary: String? = null,
     val createdAt: Long,
     val modifiedAt: Long,
+    val feelRating: Int? = null,
 )
 
 fun RunEntity.toRecord(): RunRecord = RunRecord(
@@ -53,6 +54,7 @@ fun RunEntity.toRecord(): RunRecord = RunRecord(
     activityType = activityType,
     createdAt = createdAt,
     modifiedAt = modifiedAt,
+    feelRating = feelRating,
 )
 
 fun RunRecord.toEntity(): RunEntity = RunEntity(
@@ -76,4 +78,5 @@ fun RunRecord.toEntity(): RunEntity = RunEntity(
     activityType = activityType,
     createdAt = createdAt,
     modifiedAt = modifiedAt,
+    feelRating = feelRating,
 )

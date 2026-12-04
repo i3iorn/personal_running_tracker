@@ -51,6 +51,16 @@
         <service android:name=".tracking.TrackingService" android:exported="false"
                 android:foregroundServiceType="location|health" />
 
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/run_photo_paths" />
+        </provider>
+
         <!-- Optional music controls: only used to read the active media session
              after the user grants notification access. Notification content is ignored. -->
         <service android:name=".media.MediaNotificationListenerService"

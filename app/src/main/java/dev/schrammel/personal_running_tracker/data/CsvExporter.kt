@@ -33,6 +33,7 @@ class CsvExporter {
             "tracking_algorithm_version",
             "user_adjusted",
             "notes",
+            "feel_rating",
         ).joinToString(",")
 
     private fun runRow(run: RunRecord): String =
@@ -54,6 +55,7 @@ class CsvExporter {
             run.trackingAlgorithmVersion,
             run.userAdjusted.toString(),
             quoteIfNeeded(run.notes),
+            run.feelRating?.toString() ?: "",
         ).joinToString(",")
 
     fun exportDiagnostics(diagnostics: List<RunDiagnostic>): String {

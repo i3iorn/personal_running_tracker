@@ -44,6 +44,7 @@ class CsvExporterTest {
             trackingProfile = "balanced",
             userAdjusted = true,
             notes = "Morning run",
+            feelRating = 4,
         )
         val csv = exporter.exportRuns(listOf(run))
         val row = csv.trim().split("\n")[1]
@@ -59,6 +60,7 @@ class CsvExporterTest {
         assertTrue(row.contains("balanced"))
         assertTrue(row.contains("true"))
         assertTrue(row.contains("Morning run"))
+        assertTrue(row.endsWith(",4"))
     }
 
     @Test
@@ -105,6 +107,7 @@ class CsvExporterTest {
         trackingProfile: String = "balanced",
         userAdjusted: Boolean = false,
         notes: String = "",
+        feelRating: Int? = null,
     ): RunRecord = RunRecord(
         id = id,
         startTimestamp = 1000000L,
@@ -125,5 +128,6 @@ class CsvExporterTest {
         notes = notes,
         createdAt = 1000000L,
         modifiedAt = 1000000L,
+        feelRating = feelRating,
     )
 }

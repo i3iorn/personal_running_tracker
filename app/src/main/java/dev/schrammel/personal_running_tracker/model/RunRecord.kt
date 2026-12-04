@@ -23,6 +23,7 @@ data class RunRecord(
     val activityType: String = "OUTDOOR_RUN",
     val createdAt: Long,
     val modifiedAt: Long,
+    val feelRating: Int? = null,
 )
 
 data class GpsObservation(

@@ -103,27 +103,18 @@ Project conventions to obey (from TrackingPreferences.kt, SettingsActivity.kt):
 - The run screen offers live-coordinate sharing through a contact composer or Android share sheet; messages are never sent automatically.
 - Unit tests cover weather JSON parsing, malformed responses, and common WMO codes.
 
----
-
-## Remaining Work
-
 ### Phase 10 — Post-run Experience (8.1, 8.2)
-**Goal:** Feel rating + photo capture after/before/during run.
-- RunEntity.feelRating column exists (nullable 1–5)
-- After finishRun(): 5-button smiley row (😄…😢), result stored on run
-- Settings: askRunFeelEnabled switch (default on)
-- RunPhotoEntity/RunPhotoDao exist
-- Camera button during run → ActivityResultContracts.TakePicture
-- RunDetailActivity: photo thumbnail gallery
-- Settings: photosDuringRunEnabled switch
+- The run summary asks for an optional 1–5 smiley rating when enabled and stores it on the run.
+- A camera button is shown during active runs when photo capture is enabled; captures go to private app storage through `TakePicture` and are associated with the active run.
+- Run detail shows a scrollable thumbnail gallery with a larger preview when tapped.
+- Discarding a run removes its captured photos; camera access uses Android's camera app without requesting a camera permission.
+- Unit tests cover feel-rating conversion and CSV export.
 
 ---
 
 ## Cross-cutting (Settings)
 
 Remaining TrackingPreferences + SettingsActivity sliders/switches to add:
-- photosDuringRunEnabled (switch, default false)
-- askRunFeelEnabled (switch, default true)
 - batteryBenchmarkEnabled (switch)
 - degradedGpsThresholdMeters (slider, 5–50m)
 - ratingExcellentMeters, ratingGoodMeters, ratingFairMeters (sliders)
@@ -144,6 +135,7 @@ Migrations through version 10 preserve existing run history and active tracking 
 - Domain classes → plain JVM unit tests (no Robolectric)
 - Android glue (TrackingService, RouteActivity, camera contract, notifications) → Robolectric
 - Phase 9 weather parser → Robolectric tests for valid, invalid, and common WMO condition codes
+- Phase 10 data conversion and CSV tests cover persisted and exported feel ratings
 - Coverage: new code must be tested at ≥95% line coverage; JaCoCo report regenerated after each phase
 
 

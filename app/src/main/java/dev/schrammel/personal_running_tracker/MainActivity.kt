@@ -57,6 +57,8 @@ class MainActivity : AppLockActivity() {
     private var trackingService: TrackingService? = null
     private var bound = false
     private var pendingBackupFile: File? = null
+    private var pendingPhotoPath: String? = null
+    private var pendingPhotoRunId: Long = 0L
     private lateinit var musicController: MusicController
     private var mediaState = MediaPlaybackState()
 
@@ -91,6 +93,32 @@ class MainActivity : AppLockActivity() {
         ActivityResultContracts.OpenDocument(),
     ) { uri ->
         if (uri != null) prepareBackupRestore(uri)
+    }
+    private val photoCaptureLauncher = registerForActivityResult(
+        ActivityResultContracts.TakePicture(),
+    ) { captured ->
+        val path = pendingPhotoPath
+        val runId = pendingPhotoRunId
+        pendingPhotoPath = null
+        pendingPhotoRunId = 0L
+        binding.capturePhotoButton.isEnabled = true
+        if (!captured || path == null || runId <= 0L || !File(path).isFile) {
+            path?.let { File(it).delete() }
+            if (!captured) android.widget.Toast.makeText(this, "Photo was not saved", android.widget.Toast.LENGTH_SHORT).show()
+            return@registerForActivityResult
+        }
+        if (trackingService?.canAttachPhoto(runId) != true) {
+            File(path).delete()
+            android.widget.Toast.makeText(this, "The run was discarded; photo removed", android.widget.Toast.LENGTH_SHORT).show()
+            return@registerForActivityResult
+        }
+        lifecycleScope.launch(Dispatchers.IO) {
+            AppDatabase.getInstance(applicationContext as Application).runPhotoDao().insert(
+                dev.schrammel.personal_running_tracker.data.RunPhotoEntity(
+                    runId = runId, filePath = path, timestampMs = System.currentTimeMillis(),
+                )
+            )
+        }
     }
     private val uiHandler = Handler(Looper.getMainLooper())
     private val uiTicker = object : Runnable {
@@ -131,6 +159,8 @@ class MainActivity : AppLockActivity() {
         binding.routesRow.visibility = configVisible
         binding.safetyContactsButton.visibility = if (running) View.GONE else View.VISIBLE
         binding.shareLocationButton.visibility = if (running) View.VISIBLE else View.GONE
+        binding.capturePhotoButton.visibility =
+            if (running && prefs.photosDuringRunEnabled) View.VISIBLE else View.GONE
         updateMediaVisibility()
     }
 
@@ -257,6 +287,8 @@ class MainActivity : AppLockActivity() {
         super.onCreate(savedInstanceState)
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        pendingPhotoPath = savedInstanceState?.getString("pending_photo_path")
+        pendingPhotoRunId = savedInstanceState?.getLong("pending_photo_run_id") ?: 0L
 
         val db = AppDatabase.getInstance(applicationContext as Application)
         repository = RunRepository(db, CoroutineScope(Dispatchers.Default + SupervisorJob()))
@@ -308,6 +340,7 @@ class MainActivity : AppLockActivity() {
             startActivity(Intent(this, SafetyContactsActivity::class.java))
         }
         binding.shareLocationButton.setOnClickListener { shareLiveLocation() }
+        binding.capturePhotoButton.setOnClickListener { captureRunPhoto() }
         musicController = MusicController(this) { state ->
             if (!isDestroyed) renderMediaState(state)
         }
@@ -380,6 +413,12 @@ class MainActivity : AppLockActivity() {
             bound = false
         }
         super.onDestroy()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putString("pending_photo_path", pendingPhotoPath)
+        outState.putLong("pending_photo_run_id", pendingPhotoRunId)
+        super.onSaveInstanceState(outState)
     }
 
     override fun onStop() {
@@ -824,6 +863,34 @@ class MainActivity : AppLockActivity() {
         }
     }
 
+    private fun captureRunPhoto() {
+        val service = trackingService
+        if (service?.isRunningFlag() != true || !TrackingPreferences(this).photosDuringRunEnabled) return
+        val runId = service.currentRunId()
+        val directory = File(filesDir, "run_photos")
+        if (!directory.exists() && !directory.mkdirs()) {
+            android.widget.Toast.makeText(this, "Could not prepare private photo storage", android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        val file = File(directory, "run_${runId}_${System.currentTimeMillis()}.jpg")
+        val uri = runCatching {
+            androidx.core.content.FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
+        }.getOrElse {
+            android.widget.Toast.makeText(this, "Could not open the camera", android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        pendingPhotoPath = file.absolutePath
+        pendingPhotoRunId = runId
+        binding.capturePhotoButton.isEnabled = false
+        runCatching { photoCaptureLauncher.launch(uri) }.onFailure {
+            pendingPhotoPath = null
+            pendingPhotoRunId = 0L
+            binding.capturePhotoButton.isEnabled = true
+            file.delete()
+            android.widget.Toast.makeText(this, "Could not open the camera", android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
+
     private fun openGeneralShareSheet(message: String) {
         val send = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
@@ -893,7 +960,7 @@ class MainActivity : AppLockActivity() {
             // The service writes the run + diagnostics asynchronously; retry briefly.
             var summary: dev.schrammel.personal_running_tracker.data.RunEntity? = null
             var diag: dev.schrammel.personal_running_tracker.data.RunDiagnostic? = null
-            repeat(5) {
+            repeat(15) {
                 kotlinx.coroutines.delay(500)
                 val svc = trackingService ?: return@repeat
                 summary = svc.fetchLastRunSummary()
@@ -983,6 +1050,45 @@ class MainActivity : AppLockActivity() {
             textSize = 14f
             setPadding(0, 0, 0, 16)
         })
+        var selectedFeelRating: Int? = run.feelRating
+        if (prefs.askRunFeelEnabled) {
+            container.addView(TextView(this@MainActivity).apply {
+                text = "How did this run feel?"
+                textSize = 15f
+                setPadding(0, 0, 0, 4)
+            })
+            val smileys = listOf("😄", "🙂", "😐", "🙁", "😢")
+            val smileyViews = mutableListOf<TextView>()
+            val smileyRow = LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.CENTER
+                setPadding(0, 0, 0, 12)
+            }
+            fun updateSmileySelection() {
+                smileyViews.forEachIndexed { index, textView ->
+                    val rating = 5 - index
+                    textView.alpha = if (rating == selectedFeelRating) 1f else 0.55f
+                    textView.isSelected = rating == selectedFeelRating
+                }
+            }
+            smileys.forEachIndexed { index, emoji ->
+                val textView = TextView(this@MainActivity).apply {
+                    text = emoji
+                    textSize = 28f
+                    gravity = android.view.Gravity.CENTER
+                    setPadding(5, 5, 5, 5)
+                    contentDescription = "Feel rating ${5 - index} of 5"
+                    setOnClickListener {
+                        selectedFeelRating = 5 - index
+                        updateSmileySelection()
+                    }
+                }
+                smileyViews += textView
+                smileyRow.addView(textView)
+            }
+            updateSmileySelection()
+            container.addView(smileyRow)
+        }
         val defaultName = java.text.SimpleDateFormat("EEE MMM d", java.util.Locale.US)
             .format(java.util.Date(run.startTimestamp)) + " run"
         val nameInput = android.widget.EditText(this@MainActivity).apply {
@@ -998,10 +1104,14 @@ class MainActivity : AppLockActivity() {
                 // Name-your-run flow (Strava-style): the name becomes the run's
                 // title in the history list; originals are untouched.
                 val typed = nameInput.text.toString().trim()
-                if (typed.isNotEmpty()) {
-                    lifecycleScope.launch(Dispatchers.IO) {
-                        repository.updateRun(run.copy(notes = typed, modifiedAt = System.currentTimeMillis()))
-                    }
+                lifecycleScope.launch(Dispatchers.IO) {
+                    AppDatabase.getInstance(applicationContext as Application).runDao().updateRun(
+                        run.copy(
+                            notes = typed.ifBlank { run.notes },
+                            feelRating = if (prefs.askRunFeelEnabled) selectedFeelRating else run.feelRating,
+                            modifiedAt = System.currentTimeMillis(),
+                        )
+                    )
                 }
             }
             .setNegativeButton("Close", null)

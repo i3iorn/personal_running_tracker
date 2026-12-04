@@ -13,7 +13,7 @@ class RunRecordConversionTest {
         averagePaceSecondsPerMeter = 0.24, averageSpeedMetersPerSecond = 4.16,
         elevationGainMeters = 12.0, elevationLossMeters = 3.0, stepCount = 320,
         trackingProfile = "Balanced", trackingAlgorithmVersion = "1.0.0",
-        userAdjusted = true, notes = "Morning run", createdAt = 1L, modifiedAt = 2L,
+        userAdjusted = true, notes = "Morning run", createdAt = 1L, modifiedAt = 2L, feelRating = 5,
     )
 
     @Test
@@ -24,6 +24,7 @@ class RunRecordConversionTest {
         assertEquals(record.originalDistanceMeters, entity.originalDistanceMeters, 0.01)
         assertEquals(record.userAdjusted, entity.userAdjusted)
         assertEquals(record.notes, entity.notes)
+        assertEquals(record.feelRating, entity.feelRating)
         val back = entity.toRecord()
         assertEquals(record, back)
     }

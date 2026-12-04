@@ -117,6 +117,9 @@ class TrackingService : Service(), SensorAdapter.Callback {
     // Public API for MainActivity to query live state
     fun isRunningFlag(): Boolean = isRunning
     fun isPausedFlag(): Boolean = isPaused
+    fun currentRunId(): Long = runId
+    fun canAttachPhoto(photoRunId: Long): Boolean =
+        (isRunning && runId == photoRunId) || lastFinishedRunId == photoRunId
     fun currentElapsedMs(): Long = accumElapsedMs + (if (isPaused) 0L else System.currentTimeMillis() - segmentStartMs)
     fun currentDistanceMeters(): Double = if (activityType != "OUTDOOR_RUN") {
         // Indoor modes: distance derived solely from step count × stride length
@@ -1066,6 +1069,7 @@ class TrackingService : Service(), SensorAdapter.Callback {
     }
 
     private fun discardRun() {
+        val discardedRunId = runId
         isRunning = false
         isPaused = false
         clearRouteState()
@@ -1074,7 +1078,12 @@ class TrackingService : Service(), SensorAdapter.Callback {
         stopLocationUpdates()
         stopSensorUpdates()
         updateWakeLock(false)
-        serviceScope.launch { database.runStateDao().clear() }
+        serviceScope.launch {
+            val photos = database.runPhotoDao().getPhotosForRun(discardedRunId)
+            database.runPhotoDao().deleteForRun(discardedRunId)
+            photos.forEach { java.io.File(it.filePath).delete() }
+            database.runStateDao().clear()
+        }
         stopForeground(0)
         stopSelf()
     }

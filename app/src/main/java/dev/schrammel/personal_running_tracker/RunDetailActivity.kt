@@ -106,6 +106,8 @@ class RunDetailActivity : AppLockActivity() {
         lifecycleScope.launch {
             val run = withContext(Dispatchers.IO) { db.runDao().getRunById(runId) }
             val gps = withContext(Dispatchers.IO) { db.gpsDao().getGpsForRun(runId) }
+            val photos = withContext(Dispatchers.IO) { db.runPhotoDao().getPhotosForRun(runId) }
+            renderRunPhotos(photos)
             replayFixes = gps
             val chartValues = withContext(Dispatchers.Default) { makeChartValues(gps) }
             findViewById<dev.schrammel.personal_running_tracker.view.BarChartView>(R.id.distanceProfileChart)
@@ -156,6 +158,10 @@ class RunDetailActivity : AppLockActivity() {
                     units.distanceLabel(prefs.distanceUnit.name),
                     units.durationText(it.elapsedDurationSeconds),
                     avgPrimary)
+                findViewById<TextView>(R.id.runFeelText).apply {
+                    text = it.feelRating?.let { rating -> "Run feel: $rating/5" }.orEmpty()
+                    visibility = if (it.feelRating == null) android.view.View.GONE else android.view.View.VISIBLE
+                }
                 val weather = listOfNotNull(
                     it.startWeatherSummary?.let { summary -> "Start: $summary" },
                     it.endWeatherSummary?.let { summary -> "Finish: $summary" },
@@ -236,6 +242,59 @@ class RunDetailActivity : AppLockActivity() {
                     }
                 }
         }
+    }
+
+    private fun renderRunPhotos(photos: List<dev.schrammel.personal_running_tracker.data.RunPhotoEntity>) {
+        val gallery = findViewById<android.widget.LinearLayout>(R.id.runPhotosContainer)
+        gallery.removeAllViews()
+        var shown = 0
+        photos.forEach { photo ->
+            val file = java.io.File(photo.filePath)
+            if (!file.isFile) return@forEach
+            val thumbnail = decodePhotoThumbnail(file.absolutePath) ?: return@forEach
+            val image = android.widget.ImageView(this).apply {
+                setImageBitmap(thumbnail)
+                scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
+                contentDescription = "Run photo ${java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date(photo.timestampMs))}"
+                setOnClickListener {
+                    val fullImage = android.widget.ImageView(this@RunDetailActivity).apply {
+                        setImageBitmap(decodePhoto(file.absolutePath,
+                            resources.displayMetrics.widthPixels,
+                            (resources.displayMetrics.heightPixels * 0.7f).toInt()))
+                        adjustViewBounds = true
+                        scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
+                        maxHeight = (resources.displayMetrics.heightPixels * 0.7f).toInt()
+                    }
+                    androidx.appcompat.app.AlertDialog.Builder(this@RunDetailActivity)
+                        .setView(fullImage).setPositiveButton("Close", null).show()
+                }
+            }
+            val size = (96 * resources.displayMetrics.density).toInt()
+            val layoutParams = android.widget.LinearLayout.LayoutParams(size, size).apply {
+                marginEnd = (8 * resources.displayMetrics.density).toInt()
+            }
+            gallery.addView(image, layoutParams)
+            shown++
+        }
+        findViewById<android.view.View>(R.id.runPhotosLabel).visibility =
+            if (shown > 0) android.view.View.VISIBLE else android.view.View.GONE
+        findViewById<android.view.View>(R.id.runPhotosScroll).visibility =
+            if (shown > 0) android.view.View.VISIBLE else android.view.View.GONE
+    }
+
+    private fun decodePhotoThumbnail(path: String): android.graphics.Bitmap? = runCatching {
+        decodePhoto(path, (192 * resources.displayMetrics.density).toInt(), (192 * resources.displayMetrics.density).toInt())
+    }.getOrNull()
+
+    private fun decodePhoto(path: String, targetWidth: Int, targetHeight: Int): android.graphics.Bitmap? {
+        val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        android.graphics.BitmapFactory.decodeFile(path, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        var sample = 1
+        while (bounds.outWidth / sample > targetWidth * 2 || bounds.outHeight / sample > targetHeight * 2) sample *= 2
+        return android.graphics.BitmapFactory.decodeFile(path, android.graphics.BitmapFactory.Options().apply {
+            inSampleSize = sample
+        })
     }
 
     private suspend fun buildMatchedActivities(
