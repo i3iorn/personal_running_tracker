@@ -202,6 +202,38 @@ class SettingsActivity : AppLockActivity() {
             "Distances the PR engine scans for (1,3,5,10 = 1 km, 3 km, 5 km, 10 km). " +
                 "Arbitrary values allowed, e.g. 1,2.5,50.")
 
+        section("Laps & auto-lap")
+        switch("Auto-lap enabled", { prefs.autoLapEnabled }, { prefs.autoLapEnabled = it },
+            "When enabled, a lap is recorded automatically each time the configured auto-lap distance is crossed.")
+        slider("Auto-lap distance", 100.0, 10_000.0, 100.0, { prefs.autoLapDistanceMeters },
+            { prefs.autoLapDistanceMeters = it }, "m", 1000.0,
+            "Distance at which an automatic lap is recorded. Default 1000 m = per kilometre.")
+
+        section("Grade Adjusted Pace")
+        slider("GAP coefficient", 1.0, 30.0, 1.0, { prefs.gapCoefficient },
+            { prefs.gapCoefficient = it }, "x", 10.0,
+            "Coefficient for Grade Adjusted Pace: how much the pace is adjusted per percent of grade. 10 = standard approximation.")
+
+        section("Fitness & Freshness")
+        slider("Fitness decay (days)", 7.0, 365.0, 1.0, { prefs.fitnessDecayDays.toDouble() },
+            { prefs.fitnessDecayDays = it.toInt() }, "d", 42.0,
+            "Half-life for fitness accumulation (longer = slower decay). Standard ~42 days.")
+        slider("Fatigue decay (days)", 1.0, 90.0, 1.0, { prefs.fatigueDecayDays.toDouble() },
+            { prefs.fatigueDecayDays = it.toInt() }, "d", 7.0,
+            "Half-life for fatigue accumulation (shorter = faster decay). Standard ~7 days.")
+
+        section("Safety & context")
+        switch("Weather during activity", { prefs.weatherEnabled }, { prefs.weatherEnabled = it },
+            "When enabled, fetches temperature and conditions at run start/end via open-meteo (no API key). Requires INTERNET permission.")
+
+        section("Media")
+        switch("Photos during run", { prefs.photosDuringRunEnabled }, { prefs.photosDuringRunEnabled = it },
+            "When enabled, a camera button appears on the run screen to capture photos attached to the run.")
+
+        section("Run feel")
+        switch("Ask how you felt after run", { prefs.askRunFeelEnabled }, { prefs.askRunFeelEnabled = it },
+            "When enabled, prompts for a 1-5 feel rating after finishing a run.")
+
         section("Import & charts")
         slider("GPX import max size", 1.0, 20.0, 1.0, { prefs.importMaxMb.toDouble() },
             { prefs.importMaxMb = it.toInt() }, "MB", 10.0,

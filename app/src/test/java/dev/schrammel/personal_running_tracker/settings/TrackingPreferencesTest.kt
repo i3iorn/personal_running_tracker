@@ -3,6 +3,7 @@ package dev.schrammel.personal_running_tracker.settings
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -84,6 +85,15 @@ class TrackingPreferencesTest {
     }
 
     @Test
+    fun `milestone notifications default on and round trip`() {
+        assertTrue(prefs.milestoneNotificationsEnabled)
+        prefs.milestoneNotificationsEnabled = false
+        assertEquals(false, prefs.milestoneNotificationsEnabled)
+        prefs.milestoneNotificationsEnabled = true
+        assertTrue(prefs.milestoneNotificationsEnabled)
+    }
+
+    @Test
     fun `unit preferences use enums and reject invalid stored values`() {
         val context = ApplicationProvider.getApplicationContext<Application>()
         val raw = context.getSharedPreferences("personal_running_tracker_prefs", android.content.Context.MODE_PRIVATE)
@@ -109,5 +119,71 @@ class TrackingPreferencesTest {
         assertEquals(15f, prefs.runSpeedPauseThresholdKmh, 0.01f)
         prefs.runSpeedPauseThresholdKmh = 100f  // above ceiling
         assertEquals(40f, prefs.runSpeedPauseThresholdKmh, 0.01f)
+    }
+
+    @Test
+    fun `auto lap enabled default false and round trip`() {
+        assertFalse(prefs.autoLapEnabled)
+        prefs.autoLapEnabled = true
+        assertTrue(prefs.autoLapEnabled)
+        prefs.autoLapEnabled = false
+        assertFalse(prefs.autoLapEnabled)
+    }
+
+    @Test
+    fun `auto lap distance meters clamped to range`() {
+        assertEquals(1000.0, prefs.autoLapDistanceMeters, 0.01)
+        prefs.autoLapDistanceMeters = 50.0    // below floor
+        assertEquals(100.0, prefs.autoLapDistanceMeters, 0.01)
+        prefs.autoLapDistanceMeters = 20_000.0 // above ceiling
+        assertEquals(10_000.0, prefs.autoLapDistanceMeters, 0.01)
+    }
+
+    @Test
+    fun `weather enabled default false and round trip`() {
+        assertFalse(prefs.weatherEnabled)
+        prefs.weatherEnabled = true
+        assertTrue(prefs.weatherEnabled)
+    }
+
+    @Test
+    fun `photos during run default false and round trip`() {
+        assertFalse(prefs.photosDuringRunEnabled)
+        prefs.photosDuringRunEnabled = true
+        assertTrue(prefs.photosDuringRunEnabled)
+    }
+
+    @Test
+    fun `ask run feel default true and round trip`() {
+        assertTrue(prefs.askRunFeelEnabled)
+        prefs.askRunFeelEnabled = false
+        assertFalse(prefs.askRunFeelEnabled)
+    }
+
+    @Test
+    fun `gap coefficient clamped to range`() {
+        assertEquals(10.0, prefs.gapCoefficient, 0.01)
+        prefs.gapCoefficient = 0.5    // below floor
+        assertEquals(1.0, prefs.gapCoefficient, 0.01)
+        prefs.gapCoefficient = 50.0   // above ceiling
+        assertEquals(30.0, prefs.gapCoefficient, 0.01)
+    }
+
+    @Test
+    fun `fitness decay days clamped to range`() {
+        assertEquals(42, prefs.fitnessDecayDays)
+        prefs.fitnessDecayDays = 1      // below floor
+        assertEquals(7, prefs.fitnessDecayDays)
+        prefs.fitnessDecayDays = 500    // above ceiling
+        assertEquals(365, prefs.fitnessDecayDays)
+    }
+
+    @Test
+    fun `fatigue decay days clamped to range`() {
+        assertEquals(7, prefs.fatigueDecayDays)
+        prefs.fatigueDecayDays = 0      // below floor
+        assertEquals(1, prefs.fatigueDecayDays)
+        prefs.fatigueDecayDays = 100    // above ceiling
+        assertEquals(90, prefs.fatigueDecayDays)
     }
 }

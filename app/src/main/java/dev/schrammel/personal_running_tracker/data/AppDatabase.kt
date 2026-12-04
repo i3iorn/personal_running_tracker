@@ -10,7 +10,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
 
 @TypeConverters(Converters::class)
-@Database(entities = [RunEntity::class, GpsEntity::class, SensorEntity::class, EstimatedPositionEntity::class, RunDiagnostic::class, SplitEntity::class, RunStateEntity::class, RunEvent::class, PersonalRecordCache::class], version = 5, exportSchema = false)
+@Database(entities = [RunEntity::class, GpsEntity::class, SensorEntity::class, EstimatedPositionEntity::class, RunDiagnostic::class, SplitEntity::class, RunStateEntity::class, RunEvent::class, PersonalRecordCache::class, TargetEntity::class, GoalEntity::class, LapEntity::class, RouteEntity::class, RoutePointEntity::class, SafetyContactEntity::class, RunPhotoEntity::class], version = 7, exportSchema = false)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun runDao(): RunDao
     abstract fun gpsDao(): GpsDao
@@ -21,6 +21,13 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun runStateDao(): RunStateDao
     abstract fun runEventDao(): RunEventDao
     abstract fun personalRecordCacheDao(): PersonalRecordCacheDao
+    abstract fun targetDao(): TargetDao
+    abstract fun goalDao(): GoalDao
+    abstract fun lapDao(): LapDao
+    abstract fun routeDao(): RouteDao
+    abstract fun routePointDao(): RoutePointDao
+    abstract fun safetyContactDao(): SafetyContactDao
+    abstract fun runPhotoDao(): RunPhotoDao
 
     companion object {
         @Volatile private var INSTANCE: AppDatabase? = null
@@ -46,7 +53,7 @@ abstract class AppDatabase : RoomDatabase() {
                 AppDatabase::class.java,
                 "personal_running_tracker.db"
             )
-                .addMigrations(MIGRATION_3_4, MIGRATION_4_5)
+                .addMigrations(MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
 
             encryption.passphrase?.let { passphrase ->
                 builder.openHelperFactory(SupportOpenHelperFactory(passphrase))
@@ -83,6 +90,43 @@ abstract class AppDatabase : RoomDatabase() {
                 db.execSQL(
                     "CREATE TABLE IF NOT EXISTS pr_cache (distanceMeters REAL NOT NULL, bestSeconds INTEGER NOT NULL, runId INTEGER NOT NULL, updatedAt INTEGER NOT NULL, PRIMARY KEY(distanceMeters))"
                 )
+            }
+        }
+
+        /** Phase 0 groundwork: adds new tables (targets, goals, laps, routes, route_points,
+         *  safety_contacts, run_photos) and new columns on runs (activityType, feelRating). */
+        private val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS targets (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, distanceMeters REAL NOT NULL, description TEXT NOT NULL DEFAULT '', createdAt INTEGER NOT NULL, updatedAt INTEGER NOT NULL)"
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS goals (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, kind TEXT NOT NULL, period TEXT NOT NULL, targetValue REAL NOT NULL, startMs INTEGER NOT NULL, endMs INTEGER NOT NULL, completed INTEGER NOT NULL, completedAtMs INTEGER NOT NULL)"
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS laps (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, runId INTEGER NOT NULL, lapNumber INTEGER NOT NULL, startTimestamp INTEGER NOT NULL, endTimestamp INTEGER NOT NULL, distanceMeters REAL NOT NULL, durationSeconds INTEGER NOT NULL, avgPace REAL NOT NULL, avgSpeed REAL NOT NULL, isManual INTEGER NOT NULL)"
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS routes (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, name TEXT NOT NULL, createdAt INTEGER NOT NULL, color TEXT NOT NULL DEFAULT '#FF5252')"
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS route_points (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, routeId INTEGER NOT NULL, sequence INTEGER NOT NULL, latitude REAL NOT NULL, longitude REAL NOT NULL)"
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS safety_contacts (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, name TEXT NOT NULL, phone TEXT NOT NULL, email TEXT NOT NULL)"
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS run_photos (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, runId INTEGER NOT NULL, filePath TEXT NOT NULL, timestampMs INTEGER NOT NULL, caption TEXT)"
+                )
+                db.execSQL("ALTER TABLE runs ADD COLUMN activityType TEXT NOT NULL DEFAULT 'OUTDOOR_RUN'")
+                db.execSQL("ALTER TABLE runs ADD COLUMN feelRating INTEGER")
+            }
+        }
+
+        /** Phase 0 groundwork: nothing extra beyond 5→6; schema version 7. */
+        private val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                // No schema changes between v6 and v7 (kept to match version numbering).
             }
         }
     }

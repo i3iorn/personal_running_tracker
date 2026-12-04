@@ -100,6 +100,10 @@ class TrackingPreferences(context: Context) {
         get() = prefs.getBoolean("battery_benchmark_enabled", false)
         set(value) { prefs.edit().putBoolean("battery_benchmark_enabled", value).apply() }
 
+    var milestoneNotificationsEnabled: Boolean
+        get() = prefs.getBoolean("milestone_notifications_enabled", true)
+        set(value) { prefs.edit().putBoolean("milestone_notifications_enabled", value).apply() }
+
     // Crash-recovery companion for the run_state row (moving-time of the live segment)
     var runStateMovingSegmentMs: Long
         get() = prefs.getLong("run_state_moving_segment_ms", 0L)
@@ -147,6 +151,40 @@ class TrackingPreferences(context: Context) {
     var runSpeedPauseThresholdKmh: Float
         get() = prefs.getFloat("run_speed_pause_threshold_kmh", 30f).coerceIn(15f, 40f)
         set(value) { prefs.edit().putFloat("run_speed_pause_threshold_kmh", value).apply() }
+
+    // ----- Phase 0 new settings (features-missing.txt groundwork) -----
+
+    var autoLapEnabled: Boolean
+        get() = prefs.getBoolean("auto_lap_enabled", false)
+        set(value) { prefs.edit().putBoolean("auto_lap_enabled", value).apply() }
+
+    var autoLapDistanceMeters: Double
+        get() = prefs.getFloat("auto_lap_distance_meters", 1000f).coerceIn(100f, 10_000f).toDouble()
+        set(value) { prefs.edit().putFloat("auto_lap_distance_meters", value.toFloat()).apply() }
+
+    var weatherEnabled: Boolean
+        get() = prefs.getBoolean("weather_enabled", false)
+        set(value) { prefs.edit().putBoolean("weather_enabled", value).apply() }
+
+    var photosDuringRunEnabled: Boolean
+        get() = prefs.getBoolean("photos_during_run_enabled", false)
+        set(value) { prefs.edit().putBoolean("photos_during_run_enabled", value).apply() }
+
+    var askRunFeelEnabled: Boolean
+        get() = prefs.getBoolean("ask_run_feel_enabled", true)
+        set(value) { prefs.edit().putBoolean("ask_run_feel_enabled", value).apply() }
+
+    var gapCoefficient: Double
+        get() = prefs.getFloat("gap_coefficient", 10f).coerceIn(1f, 30f).toDouble()
+        set(value) { prefs.edit().putFloat("gap_coefficient", value.toFloat()).apply() }
+
+    var fitnessDecayDays: Int
+        get() = prefs.getInt("fitness_decay_days", 42).coerceIn(7, 365)
+        set(value) { prefs.edit().putInt("fitness_decay_days", value).apply() }
+
+    var fatigueDecayDays: Int
+        get() = prefs.getInt("fatigue_decay_days", 7).coerceIn(1, 90)
+        set(value) { prefs.edit().putInt("fatigue_decay_days", value).apply() }
 
     // ----- Validated getters: every expert setting is clamped at this single
     // choke point so a bad value in Settings cannot break the engine. -----
