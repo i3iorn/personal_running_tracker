@@ -14,7 +14,9 @@ class BackupManager(
     private val passphraseProvider: (Context) -> ByteArray = DatabaseKeyManager::getPassphrase,
     private val passphraseInstaller: (Context, ByteArray) -> Unit = DatabaseKeyManager::installPassphrase,
     private val databaseValidator: (File, ByteArray) -> Boolean = DatabaseEncryption::canOpenEncryptedDatabase,
-    private val databaseMigrator: (File, ByteArray) -> Unit = DatabaseEncryption::encryptRestoredDatabase,
+    private val databaseMigrator: (File, ByteArray) -> Unit = { database, key ->
+        DatabaseEncryption.encryptRestoredDatabase(context, database, key)
+    },
     private val archiveProtector: BackupArchiveProtector = PasswordProtectedArchive,
 ) {
     private val dbFile = context.getDatabasePath(DATABASE_NAME)

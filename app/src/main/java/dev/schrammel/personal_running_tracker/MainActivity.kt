@@ -532,7 +532,6 @@ class MainActivity : AppLockActivity() {
 
     private var filterDays: Int? = null
     private var displayedRuns: List<dev.schrammel.personal_running_tracker.model.RunRecord> = emptyList()
-    private var allRunsCache: List<dev.schrammel.personal_running_tracker.model.RunRecord> = emptyList()
     private lateinit var historyAdapter: HistoryAdapter
     private val thumbnailsLoading = mutableSetOf<Long>()
 
@@ -541,8 +540,7 @@ class MainActivity : AppLockActivity() {
         binding.runHistoryList.adapter = historyAdapter
         lifecycleScope.launch {
             repository.allRuns.collect { runs ->
-                allRunsCache = runs
-                applyHistoryFilter()
+                applyHistoryFilter(runs)
             }
         }
         binding.filterButton.setOnClickListener { showFilterDialog() }
@@ -551,17 +549,17 @@ class MainActivity : AppLockActivity() {
         }
     }
 
-    private fun applyHistoryFilter() {
+    private fun applyHistoryFilter(runs: List<dev.schrammel.personal_running_tracker.model.RunRecord>) {
         val prefs = TrackingPreferences(this)
         val units = dev.schrammel.personal_running_tracker.domain.units.Units
-        displayedRuns = allRunsCache.filter { run ->
+        displayedRuns = runs.filter { run ->
             filterDays == null ||
                 run.startTimestamp >= System.currentTimeMillis() - filterDays!! * 86_400_000L
         }
         // Empty state (Strava-style): guide a first-time user or explain the filter
         binding.emptyHistoryText.visibility =
             if (displayedRuns.isEmpty()) View.VISIBLE else View.GONE
-        binding.emptyHistoryText.text = if (allRunsCache.isEmpty())
+        binding.emptyHistoryText.text = if (runs.isEmpty())
             "No runs yet — hit Start Run to record your first one."
         else "No runs in this period."
         val fmt = java.text.SimpleDateFormat("MMM d HH:mm", java.util.Locale.US)
@@ -609,7 +607,9 @@ class MainActivity : AppLockActivity() {
                 filterDays = values[which]
                 binding.filterButton.text = "Filter: ${options[which]}"
                 dialog.dismiss()
-                applyHistoryFilter()
+                lifecycleScope.launch {
+                    repository.allRuns.first().let { runs -> applyHistoryFilter(runs) }
+                }
             }
             .show()
     }

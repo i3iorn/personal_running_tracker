@@ -146,7 +146,9 @@ class TrackingService : Service(), SensorAdapter.Callback {
         recentSpeeds.removeAll { it.first < cutoff }
         while (recentSpeeds.size > 30) recentSpeeds.removeFirst()
         if (recentSpeeds.isEmpty()) return null
-        val mean = recentSpeeds.map { it.second }.average()
+        // sumOf avoids the intermediate list allocation of map{}.average()
+        val sum = recentSpeeds.sumOf { it.second.toDouble() }
+        val mean = sum / recentSpeeds.size
         return if (mean >= minSpeed) mean else null
     }
 
@@ -157,9 +159,9 @@ class TrackingService : Service(), SensorAdapter.Callback {
         val cutoff = now - 6_000L
         while (stepHistory.isNotEmpty() && stepHistory.first().first < cutoff) stepHistory.removeFirst()
         if (stepHistory.size < 2) return null
-        val entries = stepHistory.toList()
-        val first = entries[0]
-        val last = entries[entries.size - 1]
+        // Index into the deque directly; toList() allocated a full copy on every fix.
+        val first = stepHistory.first()
+        val last = stepHistory.last()
         val dtSec = (last.first - first.first) / 1000.0
         if (dtSec <= 0.5) return null
         val stepsPerSec = (last.second - first.second) / dtSec
@@ -342,7 +344,7 @@ class TrackingService : Service(), SensorAdapter.Callback {
         startForegroundIfNeeded()
         startLocationUpdates(trackingProfile)
         startSensorUpdates()
-        publishWidgetStatus()
+        publishWidgetStatus(force = true)
     }
 
     private fun getBatteryLevel(): Int? {
@@ -612,7 +614,7 @@ class TrackingService : Service(), SensorAdapter.Callback {
         isPaused = true
         stopLocationUpdates()
         stopSensorUpdates()
-        publishWidgetStatus()
+        publishWidgetStatus(force = true)
     }
 
     private fun resumeRun() {
@@ -624,7 +626,7 @@ class TrackingService : Service(), SensorAdapter.Callback {
         segmentStartMs = System.currentTimeMillis()
         startLocationUpdates(trackingProfile)
         startSensorUpdates()
-        publishWidgetStatus()
+        publishWidgetStatus(force = true)
     }
 
     private fun finishRun() {
@@ -638,7 +640,7 @@ class TrackingService : Service(), SensorAdapter.Callback {
         isRunning = false
         isPaused = false
         updateWakeLock(false)
-        publishWidgetStatus(elapsedMs, distanceOverride = currentDistanceMeters())
+        publishWidgetStatus(elapsedMs, distanceOverride = currentDistanceMeters(), force = true)
         stopLocationUpdates()
         stopSensorUpdates()
         val distance = currentDistanceMeters()
@@ -779,7 +781,7 @@ class TrackingService : Service(), SensorAdapter.Callback {
     private fun discardRun() {
         isRunning = false
         isPaused = false
-        publishWidgetStatus(0L, 0.0)
+        publishWidgetStatus(0L, 0.0, force = true)
         synchronized(pendingGps) { pendingGps.clear() }  // discarded run must not persist queued fixes
         stopLocationUpdates()
         stopSensorUpdates()
@@ -789,7 +791,21 @@ class TrackingService : Service(), SensorAdapter.Callback {
         stopSelf()
     }
 
-    private fun publishWidgetStatus(elapsedOverride: Long? = null, distanceOverride: Double? = null) {
+    private var lastWidgetPublishMs: Long = 0L
+
+    private fun publishWidgetStatus(
+        elapsedOverride: Long? = null,
+        distanceOverride: Double? = null,
+        force: Boolean = false,
+    ) {
+        // Throttle per-fix widget updates to at most once per second to avoid flooding
+        // the main-thread SharedPreferences editor (active runs produce fixes at 1 Hz+).
+        // State changes (start/pause/finish/discard) pass force = true so the widget
+        // always reflects the new state immediately.
+        val now = System.currentTimeMillis()
+        if (!force && now - lastWidgetPublishMs < 1_000L) return
+        lastWidgetPublishMs = now
+
         val state = when {
             !isRunning -> "Ready"
             isPaused -> "Paused"

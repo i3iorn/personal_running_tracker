@@ -1,0 +1,36 @@
+# Baseline profile for Personal Running Tracker
+# Generated: 2026-12-04
+
+# MainActivity - cold start path
+Ldev/schrammel/personal_running_tracker/MainActivity; onCreate (Landroid/os/Bundle;)V
+Ldev/schrammel/personal_running_tracker/MainActivity; setupHistoryList ()V
+Ldev/schrammel/personal_running_tracker/MainActivity; bindService (Landroid/content/Intent;Landroid/content/ServiceConnection;I)Z
+
+# TrackingService - foreground service start path
+Ldev/schrammel/personal_running_tracker/tracking/TrackingService; onCreate ()V
+Ldev/schrammel/personal_running_tracker/tracking/TrackingService; onStartCommand (Landroid/content/Intent;II)I
+Ldev/schrammel/personal_running_tracker/tracking/TrackingService; startRun ()V
+Ldev/schrammel/personal_running_tracker/tracking/TrackingService; startLocationUpdates (Ljava/lang/String;)V
+Ldev/schrammel/personal_running_tracker/tracking/TrackingService; startSensorUpdates ()V
+
+# Database - Room initialization
+Ldev/schrammel/personal_running_tracker/data/AppDatabase; getInstance (Landroid/app/Application;)Ldev/schrammel/personal_running_tracker/data/AppDatabase;
+Ldev/schrammel/personal_running_tracker/data/DatabaseEncryption; prepare (Landroid/content/Context;)Ldev/schrammel/personal_running_tracker/data/DatabaseEncryptionState;
+Ldev/schrammel/personal_running_tracker/data/DatabaseKeyManager; getPassphrase (Landroid/content/Context;)[B
+Ldev/schrammel/personal_running_tracker/data/DatabaseKeyManager; getLegacyPassphrase (Landroid/content/Context;)[B
+
+# Preferences
+Ldev/schrammel/personal_running_tracker/settings/TrackingPreferences; <init> (Landroid/content/Context;)V
+Ldev/schrammel/personal_running_tracker/settings/TrackingPreferences; trackingProfile ()Ljava/lang/String;
+
+# SensorAdapter
+Ldev/schrammel/personal_running_tracker/tracking/SensorAdapter; start ()V
+
+# SettingsActivity
+Ldev/schrammel/personal_running_tracker/SettingsActivity; onCreate (Landroid/os/Bundle;)V
+
+# StatisticsActivity
+Ldev/schrammel/personal_running_tracker/StatisticsActivity; onCreate (Landroid/os/Bundle;)V
+
+# RunDetailActivity
+Ldev/schrammel/personal_running_tracker/RunDetailActivity; onCreate (Landroid/os/Bundle;)V

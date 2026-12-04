@@ -15,7 +15,6 @@ internal data class DatabaseEncryptionState(
 /** Initializes SQLCipher and safely encrypts a database created by older app versions. */
 internal object DatabaseEncryption {
     private const val DATABASE_NAME = "personal_running_tracker.db"
-    private const val LEGACY_PASSPHRASE = "personal_running_tracker_salt_2026"
     private const val PLAINTEXT_BACKUP_SUFFIX = ".plaintext-before-encryption"
     private const val TEMP_SUFFIX = ".cipher-migration"
     private val SQLITE_HEADER = "SQLite format 3\u0000".toByteArray(StandardCharsets.US_ASCII)
@@ -26,6 +25,7 @@ internal object DatabaseEncryption {
 
         System.loadLibrary("sqlcipher")
         val passphrase = DatabaseKeyManager.getPassphrase(context)
+        val legacyPassphrase = DatabaseKeyManager.getLegacyPassphrase(context)
         val database = context.getDatabasePath(DATABASE_NAME)
         val backup = File(database.parentFile, database.name + PLAINTEXT_BACKUP_SUFFIX)
         val temp = File(database.parentFile, database.name + TEMP_SUFFIX)
@@ -40,8 +40,7 @@ internal object DatabaseEncryption {
                 checkpointPlaintextDatabase(database)
                 ByteArray(0)
             }
-            canOpen(database, LEGACY_PASSPHRASE.toByteArray(StandardCharsets.UTF_8)) ->
-                LEGACY_PASSPHRASE.toByteArray(StandardCharsets.UTF_8)
+            canOpen(database, legacyPassphrase) -> legacyPassphrase
             else -> throw IllegalStateException(
                 "The running history database could not be opened with a known key; it was left unchanged.",
             )
@@ -113,15 +112,15 @@ internal object DatabaseEncryption {
         canOpen(file, passphrase)
 
     /** Encrypts a plaintext or prior shared-key database extracted from a legacy backup. */
-    fun encryptRestoredDatabase(database: File, targetKey: ByteArray) {
+    fun encryptRestoredDatabase(context: Context, database: File, targetKey: ByteArray) {
         if (canOpen(database, targetKey)) return
+        val legacyPassphrase = DatabaseKeyManager.getLegacyPassphrase(context)
         val sourceKey = when {
             isPlaintext(database) -> {
                 checkpointPlaintextDatabase(database)
                 ByteArray(0)
             }
-            canOpen(database, LEGACY_PASSPHRASE.toByteArray(StandardCharsets.UTF_8)) ->
-                LEGACY_PASSPHRASE.toByteArray(StandardCharsets.UTF_8)
+            canOpen(database, legacyPassphrase) -> legacyPassphrase
             else -> throw IllegalStateException("The backup database is not a supported SQLite database.")
         }
         val temp = File(database.parentFile, database.name + TEMP_SUFFIX)

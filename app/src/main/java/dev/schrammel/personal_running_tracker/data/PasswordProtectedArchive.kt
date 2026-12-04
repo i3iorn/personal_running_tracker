@@ -32,6 +32,29 @@ internal object PasswordProtectedArchive : BackupArchiveProtector {
 
     fun requireStrongPassword(password: String) {
         require(password.length >= 12) { "Use a backup password with at least 12 characters." }
+        require(password.any { it.isUpperCase() }) { "Include at least one uppercase letter." }
+        require(password.any { it.isLowerCase() }) { "Include at least one lowercase letter." }
+        require(password.any { it.isDigit() }) { "Include at least one number." }
+        require(password.any { !it.isLetterOrDigit() }) { "Include at least one special character (e.g. !@#$%)." }
+        require(password.none { it.isWhitespace() }) { "Spaces are not allowed in the backup password." }
+    }
+
+    /** Rough 0..1 strength estimate for the UI hint. Not a security guarantee. */
+    fun strengthHint(password: String): String {
+        if (password.isEmpty()) return "Empty"
+        var classes = 0
+        if (password.any { it.isLowerCase() }) classes++
+        if (password.any { it.isUpperCase() }) classes++
+        if (password.any { it.isDigit() }) classes++
+        if (password.any { !it.isLetterOrDigit() }) classes++
+        val lengthScore = (password.length.coerceAtMost(24) / 24.0)
+        val classScore = classes / 4.0
+        val score = 0.5 * lengthScore + 0.5 * classScore
+        return when {
+            score < 0.4 -> "Weak"
+            score < 0.7 -> "Fair"
+            else -> "Strong"
+        }
     }
 
     fun isEncryptedArchive(file: File): Boolean {

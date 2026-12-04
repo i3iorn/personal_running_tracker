@@ -79,7 +79,7 @@ android {
             enableAndroidTestCoverage = true
         }
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
             signingConfig = signingConfigs.getByName("release")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
@@ -117,6 +117,8 @@ dependencies {
     implementation("net.zetetic:sqlcipher-android:4.21.0@aar")
     ksp("androidx.room:room-compiler:2.8.5")
     implementation("org.maplibre.gl:android-sdk:13.8.0")
+    // Baseline profile for startup optimization
+    implementation("androidx.profileinstaller:profileinstaller:1.3.1")
     testImplementation("androidx.test.ext:junit:1.1.5")
     testImplementation("org.robolectric:robolectric:4.18")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.8.1")
