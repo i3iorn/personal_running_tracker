@@ -98,7 +98,7 @@ abstract class AppDatabase : RoomDatabase() {
         private val MIGRATION_5_6 = object : Migration(5, 6) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL(
-                    "CREATE TABLE IF NOT EXISTS targets (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, distanceMeters REAL NOT NULL, description TEXT NOT NULL DEFAULT '', createdAt INTEGER NOT NULL, updatedAt INTEGER NOT NULL)"
+                    "CREATE TABLE IF NOT EXISTS targets (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, kind TEXT NOT NULL, targetValue REAL NOT NULL, periodStartMs INTEGER NOT NULL, periodEndMs INTEGER NOT NULL, activityType TEXT, completed INTEGER NOT NULL, completedAtMs INTEGER NOT NULL)"
                 )
                 db.execSQL(
                     "CREATE TABLE IF NOT EXISTS goals (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, kind TEXT NOT NULL, period TEXT NOT NULL, targetValue REAL NOT NULL, startMs INTEGER NOT NULL, endMs INTEGER NOT NULL, completed INTEGER NOT NULL, completedAtMs INTEGER NOT NULL)"

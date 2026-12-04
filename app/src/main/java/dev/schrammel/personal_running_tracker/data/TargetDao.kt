@@ -12,7 +12,7 @@ interface TargetDao {
     @Insert
     suspend fun insertAll(targets: List<TargetEntity>)
 
-    @Query("SELECT * FROM targets ORDER BY distanceMeters ASC")
+    @Query("SELECT * FROM targets ORDER BY targetValue ASC")
     suspend fun getAll(): List<TargetEntity>
 
     @Query("SELECT * FROM targets WHERE id = :id")
