@@ -1,14 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- No internet permission: the app is fully offline-capable. -->
     <!-- Location permission is requested at runtime in Phase 2. -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
-    <!-- Only for map tile rendering in the run-detail view; recording stays fully offline. -->
+    <!-- Optional map tile rendering and offline map downloads. Recording never needs network. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
     <application
         android:name=".RunningTrackerApp"
@@ -29,6 +30,8 @@
         <activity android:name=".RouteActivity" android:exported="false" />
 
         <activity android:name=".SuggestedRoutesActivity" android:exported="false" />
+
+        <activity android:name=".OfflineMapsActivity" android:exported="false" />
 
         <activity android:name=".RunDetailActivity" android:exported="false" />
         <activity android:name=".StatisticsActivity" android:exported="false" />

@@ -10,7 +10,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
 
 @TypeConverters(Converters::class)
-@Database(entities = [RunEntity::class, GpsEntity::class, SensorEntity::class, EstimatedPositionEntity::class, RunDiagnostic::class, SplitEntity::class, RunStateEntity::class, RunEvent::class, PersonalRecordCache::class, TargetEntity::class, GoalEntity::class, LapEntity::class, RouteEntity::class, RoutePointEntity::class, SafetyContactEntity::class, RunPhotoEntity::class], version = 7, exportSchema = false)
+@Database(entities = [RunEntity::class, GpsEntity::class, SensorEntity::class, EstimatedPositionEntity::class, RunDiagnostic::class, SplitEntity::class, RunStateEntity::class, RunEvent::class, PersonalRecordCache::class, TargetEntity::class, GoalEntity::class, LapEntity::class, RouteEntity::class, RoutePointEntity::class, SafetyContactEntity::class, RunPhotoEntity::class, OfflineRegionEntity::class], version = 8, exportSchema = false)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun runDao(): RunDao
     abstract fun gpsDao(): GpsDao
@@ -28,6 +28,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun routePointDao(): RoutePointDao
     abstract fun safetyContactDao(): SafetyContactDao
     abstract fun runPhotoDao(): RunPhotoDao
+    abstract fun offlineRegionDao(): OfflineRegionDao
 
     companion object {
         @Volatile private var INSTANCE: AppDatabase? = null
@@ -53,7 +54,7 @@ abstract class AppDatabase : RoomDatabase() {
                 AppDatabase::class.java,
                 "personal_running_tracker.db"
             )
-                .addMigrations(MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
+                .addMigrations(MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
 
             encryption.passphrase?.let { passphrase ->
                 builder.openHelperFactory(SupportOpenHelperFactory(passphrase))
@@ -127,6 +128,35 @@ abstract class AppDatabase : RoomDatabase() {
         private val MIGRATION_6_7 = object : Migration(6, 7) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 // No schema changes between v6 and v7 (kept to match version numbering).
+            }
+        }
+
+        /** Phase 7: offline map regions are mirrored locally for listing and management. */
+        private val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS offline_regions (" +
+                        "id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "regionId INTEGER NOT NULL, " +
+                        "name TEXT NOT NULL, " +
+                        "styleUrl TEXT NOT NULL, " +
+                        "minLatitude REAL NOT NULL, " +
+                        "minLongitude REAL NOT NULL, " +
+                        "maxLatitude REAL NOT NULL, " +
+                        "maxLongitude REAL NOT NULL, " +
+                        "minZoom REAL NOT NULL, " +
+                        "maxZoom REAL NOT NULL, " +
+                        "createdAt INTEGER NOT NULL, " +
+                        "completedResourceCount INTEGER NOT NULL, " +
+                        "requiredResourceCount INTEGER NOT NULL, " +
+                        "completedResourceSizeBytes INTEGER NOT NULL, " +
+                        "isComplete INTEGER NOT NULL, " +
+                        "lastError TEXT)"
+                )
+                db.execSQL(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS index_offline_regions_regionId " +
+                        "ON offline_regions (regionId)"
+                )
             }
         }
     }

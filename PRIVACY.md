@@ -9,7 +9,7 @@ No personal data is collected, transmitted, or stored remotely. All data generat
 ## Network Access
 
 - No internet permission is required for core functionality.
-- The app requests `INTERNET` only for optional map tile rendering in the run-detail view. This can be disabled; recording a run never requires network access.
+- The app requests `INTERNET` only for optional map tile rendering and for user-initiated offline map downloads. Both are opt-in; recording a run never requires network access.
 - No analytics, telemetry, crash reporting, or advertising SDKs are included.
 
 ## Storage
@@ -29,7 +29,8 @@ No personal data is collected, transmitted, or stored remotely. All data generat
 | FOREGROUND_SERVICE | Continuous tracking while recording | Yes |
 | FOREGROUND_SERVICE_LOCATION | Location foreground service (Android 34+) | Yes |
 | WAKE_LOCK | Keep device awake during active tracking | Yes |
-| INTERNET | Optional map tiles only | No (declared, not used by recording) |
+| INTERNET | Optional map tiles and user-initiated offline downloads | No (declared, not used by recording) |
+| ACCESS_NETWORK_STATE | Optional map download handling | No (declared, not used by recording) |
 
 No contacts, microphone, camera, storage (beyond export), or body sensors are requested.
 

@@ -35,9 +35,9 @@ Project conventions to obey (from PLAN.md, TrackingPreferences.kt, SettingsActiv
 - RunRecordExtensions.averagePaceSecondsPerKm
 - Unit tests: 9 GAP tests + preference tests
 
-### Data Model (Room, version 7)
-- Entities/DAOs: Target, Goal, Lap, Route, RoutePoint, SafetyContact, RunPhoto
-- Migration 5→6 creates all new tables with correct schema
+### Data Model (Room, version 8)
+- Entities/DAOs: Target, Goal, Lap, Route, RoutePoint, SafetyContact, RunPhoto, OfflineRegion
+- Migration 5→6 creates all Phase 0 tables; migration 7→8 adds `offline_regions`
 - ActivityType enum (OUTDOOR_RUN, TREADMILL, ELLIPTICAL, WEIGHT_ROOM, STOPWATCH)
 
 ### Phase 5 — Routes & Matched Activities (5.6, 6.1)
@@ -49,6 +49,14 @@ Project conventions to obey (from PLAN.md, TrackingPreferences.kt, SettingsActiv
 - `RunDetailActivity` "Matched activities" section with prior same-route runs, pace delta and distance delta
 - Settings: `offRouteThresholdMeters` (10–200 m, default 50), `routeMatchToleranceMeters` (10–200 m, default 75), `activeRouteId`
 - Unit tests: fingerprint resampling, forward/reversed matching, tolerance/length filtering, delta signs, off-route segment geometry, preference clamping
+
+### Phase 7 — Offline Maps (6.3)
+- `OfflineMapBounds` pure domain helper: corner normalization, validation, and slippy-map tile-count estimation
+- `OfflineMapManager` coroutine wrapper around MapLibre `OfflineManager` (create, list, status, delete, observe)
+- `OfflineRegionEntity` + `OfflineRegionDao`; `MIGRATION_7_8` creates `offline_regions` without touching run history
+- `OfflineMapsActivity`: tap two corners on the map, adjust min/max zoom, see estimated tile count and size, download the region, and manage/delete saved regions with live progress
+- Main screen "Offline" shortcut; manifest declares `INTERNET` and `ACCESS_NETWORK_STATE` only for optional map tiles/downloads (recording remains offline)
+- Unit tests: bounds normalization, invalid boxes, world/zoom tile counts, zoom clamping
 
 ---
 
@@ -95,12 +103,6 @@ Project conventions to obey (from PLAN.md, TrackingPreferences.kt, SettingsActiv
 - RouteSuggester — cluster recent start points, propose common distances/headings
 - HeatmapGrid — bin all GPS points into lat/lng cells, normalize intensity [0,1]
 - StatisticsActivity/HeatmapActivity: MapLibre overlay (circle or heatmap layer)
-
-### Phase 7 — Offline Maps (6.3)
-**Goal:** Download map tiles for offline use.
-- MapLibre OfflineManager wrapper: download region, list regions, delete region
-- OfflineRegionEntity + DAO; migration adds table
-- OfflineMapsActivity: draw bounds on map, download, manage regions
 
 ### Phase 8 — Music Integration (3.1)
 **Goal:** Media session controls from run screen.

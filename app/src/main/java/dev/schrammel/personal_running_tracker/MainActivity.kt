@@ -256,6 +256,9 @@ class MainActivity : AppLockActivity() {
         binding.suggestedRoutesButton.setOnClickListener {
             startActivity(android.content.Intent(this, SuggestedRoutesActivity::class.java))
         }
+        binding.offlineMapsButton.setOnClickListener {
+            startActivity(android.content.Intent(this, OfflineMapsActivity::class.java))
+        }
         binding.exportButton.setOnClickListener { exportData() }
         binding.importButton.setOnClickListener { importGpx() }
         binding.backupButton.setOnClickListener { backupData() }
