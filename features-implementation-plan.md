@@ -3,12 +3,12 @@
 Source: `features-missing.txt` (19 items in 8 categories).
 Scope: everything listed there that is not already implemented, plus what already exists that satisfies part of an item.
 
-Project conventions to obey (from PLAN.md, TrackingPreferences.kt, SettingsActivity.kt):
+Project conventions to obey (from TrackingPreferences.kt, SettingsActivity.kt):
 
 * Privacy-first / offline-first: all data stays on-device, no social features, minimal permissions.
 * Every hardcoded numeric value becomes a step-snapped Settings slider (default = mid-range), mirrored in `TrackingPreferences` with a clamped getter, and `SettingsActivity` is kept in sync whenever code adds a value.
 * Pure, deterministic domain logic (StatisticsEngine pattern) so it is unit-testable without Robolectric; Android glue stays thin.
-* Room schema stays monotonic with data-preserving migrations (current version 7); no destructive fallback for new tables/columns.
+* Room schema stays monotonic with data-preserving migrations (current version 9); no destructive fallback for new tables/columns.
 * UI: View + view binding (no Jetpack Compose in this module), MapLibre android-sdk 13.8.0 for maps.
 * Tests: domain unit tests run on JVM; Robolectric pinned SDK 35 for UI/data; target coverage 95%+.
 * No `eval`/`exec`/pickle/weak randomness — N/A for Kotlin; no hardcoded secrets, no network unless explicitly gated behind a user setting.
@@ -28,6 +28,26 @@ Project conventions to obey (from PLAN.md, TrackingPreferences.kt, SettingsActiv
 - SettingsActivity sections for: Indoor, Laps & Auto-lap, Grade Adjusted Pace, Fitness & Freshness
 - Unit tests for new preferences (clamping, defaults)
 
+### Phase 1 — Indoor/Stopwatch Mode (2.1)
+- Outdoor and indoor/stopwatch branches use the selected activity type; indoor tracking never requests location.
+- Indoor distance and movement are derived from per-run step counts and the configured stride, with pause-aware sensor counter rebasing.
+- Activity recognition permission is requested for indoor modes; the foreground service uses the health type on Android 14+.
+- Activity type and step counts survive interrupted-run restoration.
+
+### Phase 2 — Targets & Goals UI (1.1, 4.1)
+- Target and goal screens support create, edit, delete, progress bars, and completion percentages.
+- Target periods are selectable; recurring and race goal progress is computed against run history.
+- Statistics displays current target and goal progress. Default kind/value settings feed new items.
+
+### Phase 3 — Analytics Domain (5.2, 5.4)
+- Banister-style fitness/fatigue/freshness metrics are integrated into Statistics using configurable decay periods.
+- Pace-zone time is aggregated from GPS speed samples and boundaries are configurable in Settings.
+
+### Phase 4 — Lap Analysis & Notifications (5.5, 5.7)
+- Dedicated Lap action records manual laps; marker events remain separate; enabled auto-laps split at distance thresholds.
+- Lap history shows per-lap distance, pace, elapsed time, and manual/automatic type.
+- First-run and lifetime distance milestones notify on finish when enabled.
+
 ### Domain (Pure JVM, tested)
 - TargetTracker — progress toward DISTANCE/PACE/DURATION/RACE targets
 - GoalEngine — recurring WEEKLY/MONTHLY/YEARLY/RACE goal progress
@@ -35,7 +55,7 @@ Project conventions to obey (from PLAN.md, TrackingPreferences.kt, SettingsActiv
 - RunRecordExtensions.averagePaceSecondsPerKm
 - Unit tests: 9 GAP tests + preference tests
 
-### Data Model (Room, version 8)
+### Data Model (Room, version 9)
 - Entities/DAOs: Target, Goal, Lap, Route, RoutePoint, SafetyContact, RunPhoto, OfflineRegion
 - Migration 5→6 creates all Phase 0 tables; migration 7→8 adds `offline_regions`
 - ActivityType enum (OUTDOOR_RUN, TREADMILL, ELLIPTICAL, WEIGHT_ROOM, STOPWATCH)
@@ -67,52 +87,18 @@ Project conventions to obey (from PLAN.md, TrackingPreferences.kt, SettingsActiv
 - Main screen "Offline" shortcut; manifest declares `INTERNET` and `ACCESS_NETWORK_STATE` only for optional map tiles/downloads (recording remains offline)
 - Unit tests: bounds normalization, invalid boxes, world/zoom tile counts, zoom clamping
 
+### Phase 8 — Music Integration (3.1)
+- `MediaCommand` and `MediaControlsVisibility` keep transport selection and visibility rules deterministic and unit-testable
+- `MusicController` wraps `MediaSessionManager` and `MediaControllerCompat`, marshals callbacks to the main thread, and releases active-session/controller listeners when stopped or access is revoked
+- Main run screen shows previous/play-pause/next only while a run is active, music controls are enabled, and an active media session is available
+- Settings includes an opt-in "Music controls" switch (default off) and a shortcut to Android notification-access settings
+- A notification-listener service declaration gates active media-session access; notification contents are not read or stored
+- Missing notification access or media sessions degrades to a hidden row without affecting tracking
+- Unit tests cover transport selection, visibility gates, notification-access detection, and the no-session path
+
 ---
 
 ## Remaining Work
-
-### Phase 1 — Indoor/Stopwatch Mode (2.1)
-**Goal:** Track treadmill, elliptical, weight room, or stopwatch activity without GPS.
-- TrackingService indoor branch: when `activityType != OUTDOOR_RUN`
-  - Skip `startLocationUpdates` entirely (no `ACCESS_FINE_LOCATION` usage)
-  - Distance from step counter × `indoorStrideLengthMeters` via `SensorFusion`
-  - No map, no GPS splits (splits by time or step-count distance)
-  - Auto-pause uses step-derived movement only
-- MainActivity control bar: "Indoor mode" toggle/chooser visible while idle
-- Start indoor run without requesting location permission
-
-### Phase 2 — Targets & Goals UI (1.1, 4.1)
-**Goal:** User-facing CRUD for targets and goals with progress tracking.
-- TargetsActivity: list with progress bars; FAB to create/edit (kind picker, value, period)
-- GoalsActivity: list with progress bars + "% to goal"; FAB to create
-- Surface progress in StatisticsActivity and optionally MainActivity control bar
-- Settings: defaultTargetKind, defaultTargetValue sliders (already in prefs, need UI)
-
-### Phase 3 — Analytics Domain (5.2, 5.4)
-**Goal:** Pure domain calculators for fitness/freshness and pace zones.
-- FitnessFreshnessCalculator — Banister model: fitness, fatigue, freshness = fitness - fatigue
-  - TSS from HR zones (if HR data) or pace zones (VDOT approximation)
-  - Configurable half-lives from fitnessDecayDays/fatigueDecayDays
-- PaceZoneCalculator — 5 zones as % of threshold pace
-  - Input: GpsEntity.speedMetersPerSecond samples
-  - Output: seconds per zone per run; aggregates for period
-- JVM unit tests for both (≥95% coverage)
-
-### Phase 4 — Lap Analysis & Notifications (5.5, 5.7)
-**Goal:** Manual + auto laps, PR/milestone notifications.
-- TrackingService: ACTION_LAP for manual lap; auto-lap at splitLengthMeters multiples
-- RunDetailActivity: lap list (lap #, distance, time, pace, manual/auto flag)
-- Control bar: "Lap" button while running
-- MilestoneChecker — first run, distance milestones (5k, 10k, 21.1k, 42.2k, 100k total)
-- Notification channel `milestones`; posts on PR/milestone at finishRun()
-- Settings: milestoneNotificationsEnabled switch
-
-### Phase 8 — Music Integration (3.1)
-**Goal:** Media session controls from run screen.
-- MediaCommand enum + thin wrapper around MediaControllerCompat
-- Control bar row: play/pause/skip (shown only when media session active)
-- Settings: "Music controls" toggle (default off)
-- Graceful degradation: no session → hide silently
 
 ### Phase 9 — Safety & Weather (7.1, 7.2)
 **Goal:** Weather at run start/end; live location sharing with contacts.
@@ -143,18 +129,14 @@ Remaining TrackingPreferences + SettingsActivity sliders/switches to add:
 - batteryBenchmarkEnabled (switch)
 - degradedGpsThresholdMeters (slider, 5–50m)
 - ratingExcellentMeters, ratingGoodMeters, ratingFairMeters (sliders)
-- defaultTargetKind, defaultTargetValue
-- defaultGoalKind, defaultGoalValue
-- milestoneNotificationsEnabled (switch, default true)
-- Pace zone boundaries ×5 (percent of threshold pace)
+- default target and goal kind/value controls are implemented
+- Pace zone boundaries (four boundaries for five configurable zones) are implemented
 
 ---
 
-## Room Migrations (version 8+)
+## Room Migrations (version 9+)
 
-Future migrations (8, 9, ...) for:
-- offline_regions table (Phase 7)
-- Any column additions on existing tables (e.g., RunEntity columns for pace zones if cached)
+Migrations through version 9 preserve existing data. Future schema changes must use monotonic migrations.
 
 ---
 
@@ -170,8 +152,8 @@ Future migrations (8, 9, ...) for:
 
 - android.permission.INTERNET — add ONLY if 7.1 weather is implemented, gated by weatherEnabled
 - Camera: TakePicture contract (no manifest permission on targetSdk 35)
-- Location: unchanged; indoor mode skips permission flow entirely
-- No new permissions for other features
+- `ACTIVITY_RECOGNITION` and `FOREGROUND_SERVICE_HEALTH` support indoor health-service tracking; outdoor location access is not requested for indoor runs.
+- No further permissions are required for Phases 2–8.
 
 
 ## Execution Order
