@@ -86,14 +86,22 @@ class TrackingService : Service(), SensorAdapter.Callback {
     private val recentSpeeds = ArrayDeque<Pair<Long, Float>>() // (timeMs, speedMps)
     @Volatile private var lastFinishedRunId: Long = 0L
     // Step history for live speed/movement between GPS fixes (indoor walking fix)
-    private val stepHistory = ArrayDeque<Pair<Long, Long>>() // (timeMs, cumulativeTotalSteps)
+    private var stepHistory = ArrayDeque<Pair<Long, Long>>() // (timeMs, cumulativeTotalSteps)
     private var lastStepCountAtLastFix: Long = 0L
+    private var activityType: String = "OUTDOOR_RUN"  // NEW: indoor/outdoor mode
 
     // Public API for MainActivity to query live state
     fun isRunningFlag(): Boolean = isRunning
     fun isPausedFlag(): Boolean = isPaused
     fun currentElapsedMs(): Long = accumElapsedMs + (if (isPaused) 0L else System.currentTimeMillis() - segmentStartMs)
-    fun currentDistanceMeters(): Double = baseDistanceMeters + (fusion?.totalDistanceMeters ?: 0.0)
+    fun currentDistanceMeters(): Double = if (activityType != "OUTDOOR_RUN") {
+        // Indoor modes: distance derived solely from step count × stride length
+        val steps = stepCount
+        val stride = prefs.indoorStrideLengthMeters
+        if (stride > 0) (steps * stride).toDouble() else 0.0
+    } else {
+        baseDistanceMeters + (fusion?.totalDistanceMeters ?: 0.0)
+    }
     fun currentAccuracyMeters(): Float? = lastAccuracyMeters
 
     /** Live movement state for the live display: "RUN", "WALK" or null (unknown/stationary). */
@@ -294,7 +302,7 @@ class TrackingService : Service(), SensorAdapter.Callback {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         return when (intent?.action) {
-            ACTION_START_RUN -> { startRun(); START_NOT_STICKY }
+            ACTION_START_RUN -> { activityType = prefs.defaultActivityType; startRun(); START_NOT_STICKY }
             ACTION_PAUSE_RUN -> { pauseRun(); START_NOT_STICKY }
             ACTION_RESUME_RUN -> { resumeRun(); START_NOT_STICKY }
             ACTION_FINISH_RUN -> { finishRun(); START_NOT_STICKY }
@@ -341,8 +349,9 @@ class TrackingService : Service(), SensorAdapter.Callback {
             isPaused = false
             segmentStartMs = System.currentTimeMillis()
         }
+        activityType = prefs.defaultActivityType
         startForegroundIfNeeded()
-        startLocationUpdates(trackingProfile)
+        startLocationUpdates(activityType)
         startSensorUpdates()
         publishWidgetStatus(force = true)
     }
@@ -395,17 +404,19 @@ class TrackingService : Service(), SensorAdapter.Callback {
         if (locationListener != null) return
         val listener = LocationListener { location: Location -> onLocationChanged(location) }
         locationListener = listener
-        // Adapt GPS fix cadence based on current movement speed.
-        val effectiveSpeed = currentSpeedForGPS()
-        val adaptiveIntervalMs = adaptiveGpsMinIntervalMs(profile, effectiveSpeed)
-        val (minTimeMs, minDistanceMeters) = locationRequestParams(profile, adaptiveIntervalMs)
-        locationManager.requestLocationUpdates(
-            minTimeMs,
-            minDistanceMeters,
-            CriteriaProvider(),
-            listener,
-            android.os.Looper.getMainLooper()
-        )
+        // Only request GPS location updates for outdoor runs.
+        if (profile == "OUTDOOR_RUN") {
+            val effectiveSpeed = currentSpeedForGPS()
+            val adaptiveIntervalMs = adaptiveGpsMinIntervalMs(profile, effectiveSpeed)
+            val (minTimeMs, minDistanceMeters) = locationRequestParams(profile, adaptiveIntervalMs)
+            locationManager.requestLocationUpdates(
+                minTimeMs,
+                minDistanceMeters,
+                CriteriaProvider(),
+                listener,
+                android.os.Looper.getMainLooper()
+            )
+        }
     }
 
     /** Returns current effective speed for GPS interval adaptation. */

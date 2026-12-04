@@ -239,6 +239,7 @@ class MainActivity : AppLockActivity() {
             binding.statusText.text = "Marker recorded"
         }
         binding.profileButton.setOnClickListener { cycleTrackingProfile() }
+        binding.activityTypeButton.setOnClickListener { showActivityTypeDialog() }
         binding.statsButton.setOnClickListener {
             startActivity(android.content.Intent(this, StatisticsActivity::class.java))
         }
@@ -247,6 +248,17 @@ class MainActivity : AppLockActivity() {
         binding.backupButton.setOnClickListener { backupData() }
         binding.restoreButton.setOnClickListener { restoreData() }
         setupHistoryList()
+        // Initialize activity type button text
+        val prefs = TrackingPreferences(this)
+        val currentLabels = mapOf(
+            "OUTDOOR_RUN" to "Outdoor",
+            "TREADMILL" to "Treadmill",
+            "ELLIPTICAL" to "Elliptical",
+            "WEIGHT_ROOM" to "Weight room",
+            "STOPWATCH" to "Stopwatch",
+        )
+        val current = currentLabels[prefs.defaultActivityType] ?: "Outdoor"
+        updateActivityTypeButton(current)
         binding.runHistoryList.setOnItemClickListener { _, _, position, _ ->
             val run = displayedRuns.getOrNull(position) ?: return@setOnItemClickListener
             startActivity(
@@ -625,9 +637,41 @@ class MainActivity : AppLockActivity() {
         binding.profileText.text = "Tracking Profile: $next"
     }
 
+    private fun showActivityTypeDialog() {
+        val prefs = TrackingPreferences(this)
+        val options = arrayOf("Outdoor", "Treadmill", "Elliptical", "Weight room", "Stopwatch")
+        val currentLabels = mapOf(
+            "OUTDOOR_RUN" to "Outdoor",
+            "TREADMILL" to "Treadmill",
+            "ELLIPTICAL" to "Elliptical",
+            "WEIGHT_ROOM" to "Weight room",
+            "STOPWATCH" to "Stopwatch",
+        )
+        val current = currentLabels[prefs.defaultActivityType] ?: "Outdoor"
+        val checked = options.indexOf(current).coerceAtLeast(0)
+        AlertDialog.Builder(this)
+            .setTitle("Activity type")
+            .setSingleChoiceItems(options, checked) { dialog, which ->
+                val selected = options[which]
+                prefs.defaultActivityType = selected.uppercase().replace(" ", "_")
+                updateActivityTypeButton(selected)
+                dialog.dismiss()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun updateActivityTypeButton(label: String) {
+        binding.activityTypeButton.text = "Activity: $label"
+    }
+
     private fun startRun() {
         val granted = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION)
         if (granted == PackageManager.PERMISSION_GRANTED) {
+            actuallyStartRun()
+        } else if (TrackingPreferences(this).defaultActivityType != "OUTDOOR_RUN") {
+            // Indoor/stopwatch modes do not require location permission.
+            binding.statusText.text = "Indoor mode — no GPS needed"
             actuallyStartRun()
         } else {
             locationPermissionLauncher.launch(Manifest.permission.ACCESS_FINE_LOCATION)

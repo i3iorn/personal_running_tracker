@@ -65,6 +65,11 @@ class TrackingPreferences(context: Context) {
         get() = prefs.getString("tracking_algorithm_version", "1.0.0") ?: "1.0.0"
         set(value) { prefs.edit().putString("tracking_algorithm_version", value).apply() }
 
+    var defaultActivityType: String
+        get() = prefs.getString("default_activity_type", "outdoor_run") ?: "outdoor_run"
+            .uppercase()
+        set(value) { prefs.edit().putString("default_activity_type", value).apply() }
+
     // ----- Tuning knobs (tracking algorithm tuning feature, Phase 6 item 3) -----
     // All defaults mirror TrackingTuning.forProfile(profile); settings override them.
     var tuningGpsMinIntervalMs: Long
