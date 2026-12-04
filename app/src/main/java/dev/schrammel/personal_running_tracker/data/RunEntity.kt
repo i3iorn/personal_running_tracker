@@ -25,6 +25,7 @@ data class RunEntity(
     val notes: String = "",
     val runningDurationSeconds: Long = 0,
     val walkingDurationSeconds: Long = 0,
+    val activityType: String = "OUTDOOR_RUN",
     val createdAt: Long,
     val modifiedAt: Long,
 )
@@ -47,6 +48,7 @@ fun RunEntity.toRecord(): RunRecord = RunRecord(
     notes = notes,
     runningDurationSeconds = runningDurationSeconds,
     walkingDurationSeconds = walkingDurationSeconds,
+    activityType = activityType,
     createdAt = createdAt,
     modifiedAt = modifiedAt,
 )
@@ -67,6 +69,9 @@ fun RunRecord.toEntity(): RunEntity = RunEntity(
     trackingAlgorithmVersion = trackingAlgorithmVersion,
     userAdjusted = userAdjusted,
     notes = notes,
+    runningDurationSeconds = runningDurationSeconds,
+    walkingDurationSeconds = walkingDurationSeconds,
+    activityType = activityType,
     createdAt = createdAt,
     modifiedAt = modifiedAt,
 )

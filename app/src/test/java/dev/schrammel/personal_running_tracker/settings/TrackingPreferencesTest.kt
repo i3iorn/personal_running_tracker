@@ -186,4 +186,13 @@ class TrackingPreferencesTest {
         prefs.fatigueDecayDays = 100    // above ceiling
         assertEquals(90, prefs.fatigueDecayDays)
     }
+
+    @Test
+    fun `indoor stride length meters clamped to range`() {
+        assertEquals(0.75, prefs.indoorStrideLengthMeters, 0.01)
+        prefs.indoorStrideLengthMeters = 0.05    // below floor
+        assertEquals(0.1, prefs.indoorStrideLengthMeters, 0.01)
+        prefs.indoorStrideLengthMeters = 5.0     // above ceiling
+        assertEquals(2.0, prefs.indoorStrideLengthMeters, 0.01)
+    }
 }

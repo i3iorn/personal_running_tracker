@@ -197,6 +197,10 @@ class SettingsActivity : AppLockActivity() {
             { prefs.splitLengthMeters = it }, "m", 1000.0,
             "Length of each recorded split (every 1000 m = per kilometre). " +
                 "New value applies to runs finished from now on.")
+        slider("Indoor stride length", 0.1, 2.0, 0.05, { prefs.indoorStrideLengthMeters },
+            { prefs.indoorStrideLengthMeters = it }, "m", 0.75,
+            "Stride length used for indoor modes (treadmill, elliptical, stopwatch). " +
+                "Distance is derived from step count × this length.")
         text("Personal record distances (km, comma separated)",
             { prefs.prDistanceKmList }, { prefs.prDistanceKmList = it },
             "Distances the PR engine scans for (1,3,5,10 = 1 km, 3 km, 5 km, 10 km). " +

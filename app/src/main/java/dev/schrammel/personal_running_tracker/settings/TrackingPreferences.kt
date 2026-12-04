@@ -220,6 +220,10 @@ class TrackingPreferences(context: Context) {
         get() = prefs.getFloat("split_length_meters", 1000f).coerceIn(100f, 10_000f).toDouble()
         set(value) { prefs.edit().putFloat("split_length_meters", value.toFloat()).apply() }
 
+    var indoorStrideLengthMeters: Double
+        get() = prefs.getFloat("indoor_stride_length_meters", 0.75f).coerceIn(0.1f, 2.0f).toDouble()
+        set(value) { prefs.edit().putFloat("indoor_stride_length_meters", value.toFloat()).apply() }
+
     var degradedGpsThresholdMeters: Float
         get() = prefs.getFloat("degraded_gps_threshold_meters", 25f).coerceIn(1f, 500f)
         set(value) { prefs.edit().putFloat("degraded_gps_threshold_meters", value).apply() }

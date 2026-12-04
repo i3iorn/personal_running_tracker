@@ -20,6 +20,7 @@ data class RunRecord(
     val notes: String = "",
     val runningDurationSeconds: Long = 0,
     val walkingDurationSeconds: Long = 0,
+    val activityType: String = "OUTDOOR_RUN",
     val createdAt: Long,
     val modifiedAt: Long,
 )
