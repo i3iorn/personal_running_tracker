@@ -26,6 +26,8 @@ data class RunEntity(
     val runningDurationSeconds: Long = 0,
     val walkingDurationSeconds: Long = 0,
     val activityType: String = "OUTDOOR_RUN",
+    val startWeatherSummary: String? = null,
+    val endWeatherSummary: String? = null,
     val createdAt: Long,
     val modifiedAt: Long,
 )

@@ -28,6 +28,17 @@
         android:textSize="14sp" />
 
     <TextView
+        android:id="@+id/runWeatherText"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:paddingStart="16dp"
+        android:paddingEnd="16dp"
+        android:paddingBottom="8dp"
+        android:textColor="@color/rt_on_surface_variant"
+        android:textSize="13sp"
+        android:visibility="gone" />
+
+    <TextView
         android:id="@+id/matchedActivitiesText"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"

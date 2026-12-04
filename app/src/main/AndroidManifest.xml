@@ -45,6 +45,7 @@
         <activity android:name=".TargetsActivity" android:exported="false" />
         <activity android:name=".GoalsActivity" android:exported="false" />
         <activity android:name=".LapActivity" android:exported="false" />
+        <activity android:name=".SafetyContactsActivity" android:exported="false" />
 
         <!-- Outdoor runs use location; indoor fitness tracking uses the health type. -->
         <service android:name=".tracking.TrackingService" android:exported="false"

@@ -96,17 +96,16 @@ Project conventions to obey (from TrackingPreferences.kt, SettingsActivity.kt):
 - Missing notification access or media sessions degrades to a hidden row without affecting tracking
 - Unit tests cover transport selection, visibility gates, notification-access detection, and the no-session path
 
+### Phase 9 — Safety & Weather (7.1, 7.2)
+- Weather requests are opt-in and use Open-Meteo current conditions at the first outdoor GPS fix and at run finish.
+- Start/end summaries are stored with run history; the start summary also survives interrupted-run recovery.
+- Safety contacts support create, edit, and delete on-device.
+- The run screen offers live-coordinate sharing through a contact composer or Android share sheet; messages are never sent automatically.
+- Unit tests cover weather JSON parsing, malformed responses, and common WMO codes.
+
 ---
 
 ## Remaining Work
-
-### Phase 9 — Safety & Weather (7.1, 7.2)
-**Goal:** Weather at run start/end; live location sharing with contacts.
-- weatherEnabled switch in Settings (default off) — gates INTERNET permission
-- WeatherSummary parser for open-meteo.com (no API key)
-- SafetyContactsActivity: CRUD contacts (name, phone, email)
-- Control bar while running: "Share location" → Android share sheet with lat/lng + maps link
-- SafetyContactEntity/SafetyContactDao already exist
 
 ### Phase 10 — Post-run Experience (8.1, 8.2)
 **Goal:** Feel rating + photo capture after/before/during run.
@@ -123,7 +122,6 @@ Project conventions to obey (from TrackingPreferences.kt, SettingsActivity.kt):
 ## Cross-cutting (Settings)
 
 Remaining TrackingPreferences + SettingsActivity sliders/switches to add:
-- weatherEnabled (switch, default false) → gates INTERNET permission
 - photosDuringRunEnabled (switch, default false)
 - askRunFeelEnabled (switch, default true)
 - batteryBenchmarkEnabled (switch)
@@ -134,9 +132,9 @@ Remaining TrackingPreferences + SettingsActivity sliders/switches to add:
 
 ---
 
-## Room Migrations (version 9+)
+## Room Migrations (version 10+)
 
-Migrations through version 9 preserve existing data. Future schema changes must use monotonic migrations.
+Migrations through version 10 preserve existing run history and active tracking state. Future schema changes must use monotonic migrations.
 
 ---
 
@@ -145,15 +143,16 @@ Migrations through version 9 preserve existing data. Future schema changes must 
 
 - Domain classes → plain JVM unit tests (no Robolectric)
 - Android glue (TrackingService, RouteActivity, camera contract, notifications) → Robolectric
+- Phase 9 weather parser → Robolectric tests for valid, invalid, and common WMO condition codes
 - Coverage: new code must be tested at ≥95% line coverage; JaCoCo report regenerated after each phase
 
 
 ## Permissions
 
-- android.permission.INTERNET — add ONLY if 7.1 weather is implemented, gated by weatherEnabled
+- Weather requests use the existing optional-map `INTERNET` permission and are made only when `weatherEnabled` is true; location coordinates are sent to Open-Meteo only for enabled outdoor runs.
 - Camera: TakePicture contract (no manifest permission on targetSdk 35)
 - `ACTIVITY_RECOGNITION` and `FOREGROUND_SERVICE_HEALTH` support indoor health-service tracking; outdoor location access is not requested for indoor runs.
-- No further permissions are required for Phases 2–8.
+- Safety sharing uses the Android share sheet or a prefilled SMS/email composer; the user reviews and sends each message.
 
 
 ## Execution Order

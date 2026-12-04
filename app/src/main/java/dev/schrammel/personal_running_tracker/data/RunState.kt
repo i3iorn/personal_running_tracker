@@ -22,6 +22,7 @@ data class RunStateEntity(
     val trackingProfile: String,
     val batteryStartPct: Int?,
     val activityType: String = "OUTDOOR_RUN",
+    val runStartWeatherSummary: String? = null,
 )
 
 @Dao

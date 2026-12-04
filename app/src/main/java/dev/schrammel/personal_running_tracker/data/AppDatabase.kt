@@ -10,7 +10,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
 
 @TypeConverters(Converters::class)
-@Database(entities = [RunEntity::class, GpsEntity::class, SensorEntity::class, EstimatedPositionEntity::class, RunDiagnostic::class, SplitEntity::class, RunStateEntity::class, RunEvent::class, PersonalRecordCache::class, TargetEntity::class, GoalEntity::class, LapEntity::class, RouteEntity::class, RoutePointEntity::class, SafetyContactEntity::class, RunPhotoEntity::class, OfflineRegionEntity::class], version = 9, exportSchema = false)
+@Database(entities = [RunEntity::class, GpsEntity::class, SensorEntity::class, EstimatedPositionEntity::class, RunDiagnostic::class, SplitEntity::class, RunStateEntity::class, RunEvent::class, PersonalRecordCache::class, TargetEntity::class, GoalEntity::class, LapEntity::class, RouteEntity::class, RoutePointEntity::class, SafetyContactEntity::class, RunPhotoEntity::class, OfflineRegionEntity::class], version = 10, exportSchema = false)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun runDao(): RunDao
     abstract fun gpsDao(): GpsDao
@@ -54,7 +54,7 @@ abstract class AppDatabase : RoomDatabase() {
                 AppDatabase::class.java,
                 "personal_running_tracker.db"
             )
-                .addMigrations(MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
+                .addMigrations(MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10)
 
             encryption.passphrase?.let { passphrase ->
                 builder.openHelperFactory(SupportOpenHelperFactory(passphrase))
@@ -164,6 +164,15 @@ abstract class AppDatabase : RoomDatabase() {
         private val MIGRATION_8_9 = object : Migration(8, 9) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE run_state ADD COLUMN activityType TEXT NOT NULL DEFAULT 'OUTDOOR_RUN'")
+            }
+        }
+
+        /** Stores opt-in weather summaries with their run and recovery state. */
+        private val MIGRATION_9_10 = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE runs ADD COLUMN startWeatherSummary TEXT")
+                db.execSQL("ALTER TABLE runs ADD COLUMN endWeatherSummary TEXT")
+                db.execSQL("ALTER TABLE run_state ADD COLUMN runStartWeatherSummary TEXT")
             }
         }
     }

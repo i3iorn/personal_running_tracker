@@ -156,6 +156,14 @@ class RunDetailActivity : AppLockActivity() {
                     units.distanceLabel(prefs.distanceUnit.name),
                     units.durationText(it.elapsedDurationSeconds),
                     avgPrimary)
+                val weather = listOfNotNull(
+                    it.startWeatherSummary?.let { summary -> "Start: $summary" },
+                    it.endWeatherSummary?.let { summary -> "Finish: $summary" },
+                )
+                findViewById<TextView>(R.id.runWeatherText).apply {
+                    text = weather.joinToString("\n")
+                    visibility = if (weather.isEmpty()) android.view.View.GONE else android.view.View.VISIBLE
+                }
                 val matchedText = withContext(Dispatchers.IO) { buildMatchedActivities(db, it, gps) }
                 findViewById<TextView>(R.id.matchedActivitiesText).text = matchedText
             }

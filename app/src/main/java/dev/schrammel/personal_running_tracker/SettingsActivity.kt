@@ -235,7 +235,7 @@ class SettingsActivity : AppLockActivity() {
 
         section("Safety & context")
         switch("Weather during activity", { prefs.weatherEnabled }, { prefs.weatherEnabled = it },
-            "When enabled, fetches temperature and conditions at run start/end via open-meteo (no API key). Requires INTERNET permission.")
+            "When enabled, fetches current conditions at the first outdoor GPS fix and at finish via Open-Meteo. Your coordinates are sent only for these requests; indoor activities have no weather lookup.")
 
         section("Media")
         switch("Music controls", { prefs.mediaControlsEnabled }, { prefs.mediaControlsEnabled = it },

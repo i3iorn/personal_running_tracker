@@ -47,6 +47,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 
 class MainActivity : AppLockActivity() {
@@ -128,6 +129,8 @@ class MainActivity : AppLockActivity() {
         binding.profileText.visibility = configVisible
         binding.statsButton.visibility = configVisible
         binding.routesRow.visibility = configVisible
+        binding.safetyContactsButton.visibility = if (running) View.GONE else View.VISIBLE
+        binding.shareLocationButton.visibility = if (running) View.VISIBLE else View.GONE
         updateMediaVisibility()
     }
 
@@ -301,6 +304,10 @@ class MainActivity : AppLockActivity() {
         binding.importButton.setOnClickListener { importGpx() }
         binding.backupButton.setOnClickListener { backupData() }
         binding.restoreButton.setOnClickListener { restoreData() }
+        binding.safetyContactsButton.setOnClickListener {
+            startActivity(Intent(this, SafetyContactsActivity::class.java))
+        }
+        binding.shareLocationButton.setOnClickListener { shareLiveLocation() }
         musicController = MusicController(this) { state ->
             if (!isDestroyed) renderMediaState(state)
         }
@@ -785,6 +792,61 @@ class MainActivity : AppLockActivity() {
             actuallyStartRun()
         } else {
             locationPermissionLauncher.launch(Manifest.permission.ACCESS_FINE_LOCATION)
+        }
+    }
+
+    private fun shareLiveLocation() {
+        val coordinates = trackingService?.currentCoordinates()
+        if (coordinates == null) {
+            android.widget.Toast.makeText(this, "No GPS location is available for this activity yet", android.widget.Toast.LENGTH_LONG).show()
+            return
+        }
+        val (latitude, longitude) = coordinates
+        val mapLink = "https://maps.google.com/?q=$latitude,$longitude"
+        val message = "My current running location: $latitude, $longitude\n$mapLink"
+        lifecycleScope.launch {
+            val contacts = withContext(Dispatchers.IO) {
+                AppDatabase.getInstance(applicationContext as Application).safetyContactDao().getAll()
+            }
+            if (contacts.isEmpty()) {
+                openGeneralShareSheet(message)
+                return@launch
+            }
+            val options = contacts.map { contact ->
+                listOfNotNull(contact.name, contact.phone.takeIf { it.isNotBlank() }, contact.email.takeIf { it.isNotBlank() })
+                    .joinToString(" · ")
+            } + "Other apps…"
+            AlertDialog.Builder(this@MainActivity).setTitle("Share location")
+                .setItems(options.toTypedArray()) { _, which ->
+                    if (which == contacts.size) openGeneralShareSheet(message)
+                    else openContactComposer(contacts[which], message)
+                }.setNegativeButton("Cancel", null).show()
+        }
+    }
+
+    private fun openGeneralShareSheet(message: String) {
+        val send = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, message)
+        }
+        startActivity(Intent.createChooser(send, "Share live location"))
+    }
+
+    private fun openContactComposer(contact: dev.schrammel.personal_running_tracker.data.SafetyContactEntity, message: String) {
+        val intent = if (contact.email.isNotBlank()) {
+            Intent(Intent.ACTION_SENDTO, android.net.Uri.fromParts("mailto", contact.email, null)).apply {
+                putExtra(Intent.EXTRA_SUBJECT, "My running location")
+                putExtra(Intent.EXTRA_TEXT, message)
+            }
+        } else {
+            Intent(Intent.ACTION_SENDTO, android.net.Uri.fromParts("smsto", contact.phone, null)).apply {
+                putExtra("sms_body", message)
+            }
+        }
+        if (intent.resolveActivity(packageManager) != null) {
+            startActivity(intent)
+        } else {
+            android.widget.Toast.makeText(this, "No messaging app is available", android.widget.Toast.LENGTH_SHORT).show()
         }
     }
 

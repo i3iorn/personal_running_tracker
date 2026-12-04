@@ -25,6 +25,7 @@ import dev.schrammel.personal_running_tracker.domain.route.RoutePoint
 import dev.schrammel.personal_running_tracker.domain.sensor.GpsAnchor
 import dev.schrammel.personal_running_tracker.domain.sensor.SensorFusion
 import dev.schrammel.personal_running_tracker.settings.TrackingPreferences
+import dev.schrammel.personal_running_tracker.weather.WeatherClient
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -100,6 +101,9 @@ class TrackingService : Service(), SensorAdapter.Callback {
     private var stepHistory = ArrayDeque<Pair<Long, Long>>() // (timeMs, cumulativeTotalSteps)
     private var lastStepCountAtLastFix: Long = 0L
     private var activityType: String = "OUTDOOR_RUN"  // NEW: indoor/outdoor mode
+    @Volatile private var startWeatherSummary: String? = null
+    @Volatile private var startWeatherRequested: Boolean = false
+    private var startWeatherJob: Job? = null
     // Lap tracking
     private var lapCount: Int = 0
     private var nextAutoLapDistanceMeters: Double = 0.0
@@ -123,6 +127,8 @@ class TrackingService : Service(), SensorAdapter.Callback {
         baseDistanceMeters + (fusion?.totalDistanceMeters ?: 0.0)
     }
     fun currentAccuracyMeters(): Float? = lastAccuracyMeters
+    fun currentCoordinates(): Pair<Double, Double>? =
+        lastLat?.let { latitude -> lastLng?.let { longitude -> latitude to longitude } }
 
     /** Live movement state for the live display: "RUN", "WALK" or null (unknown/stationary). */
     fun currentMovementState(): String? = when {
@@ -281,6 +287,8 @@ class TrackingService : Service(), SensorAdapter.Callback {
         stepCount = state.stepCount
         runStepBase = null // Re-anchor the hardware lifetime counter after process restoration.
         activityType = state.activityType
+        startWeatherSummary = state.runStartWeatherSummary
+        startWeatherRequested = startWeatherSummary != null
         trackingProfile = state.trackingProfile
         batteryStartPct = state.batteryStartPct
         movingSegmentMs = prefs.runStateMovingSegmentMs
@@ -323,6 +331,7 @@ class TrackingService : Service(), SensorAdapter.Callback {
                 stepCount = stepCount, trackingProfile = trackingProfile,
                 batteryStartPct = batteryStartPct,
                 activityType = activityType,
+                runStartWeatherSummary = startWeatherSummary,
             )
         )
     }
@@ -380,6 +389,8 @@ class TrackingService : Service(), SensorAdapter.Callback {
             runStepBase = null
             lastStepEventMs = 0L
             stepHistory.clear()
+            startWeatherSummary = null
+            startWeatherRequested = false
             lapCount = 0
             nextAutoLapDistanceMeters = prefs.autoLapDistanceMeters
             lapStartTimestamp = System.currentTimeMillis()
@@ -664,6 +675,7 @@ class TrackingService : Service(), SensorAdapter.Callback {
         publishWidgetStatus()
         lastLat = lat
         lastLng = lng
+        requestStartWeatherIfEnabled(lat, lng)
         checkRouteDeviation(lat, lng, accuracy)
 
         // Queue the fix; persisted in batches on the persist loop (ultra #4)
@@ -685,6 +697,21 @@ class TrackingService : Service(), SensorAdapter.Callback {
             )
         }
         gpsFixCount++
+    }
+
+    private fun requestStartWeatherIfEnabled(latitude: Double, longitude: Double) {
+        if (!prefs.weatherEnabled || activityType != "OUTDOOR_RUN" || startWeatherRequested) return
+        startWeatherRequested = true
+        val requestedForRun = runId
+        startWeatherJob = serviceScope.launch {
+            val summary = WeatherClient.current(latitude, longitude)?.displayText()
+            if (summary != null && runId == requestedForRun) {
+                startWeatherSummary = summary
+                if (isRunning) persistState()
+            } else if (runId == requestedForRun) {
+                startWeatherRequested = false
+            }
+        }
     }
 
     private fun updateWakeLock(needed: Boolean) {
@@ -870,8 +897,16 @@ class TrackingService : Service(), SensorAdapter.Callback {
         stopLocationUpdates()
         stopSensorUpdates()
         val distance = currentDistanceMeters()
+        val weatherCoordinates = if (prefs.weatherEnabled && activityType == "OUTDOOR_RUN") {
+            lastLat?.let { lat -> lastLng?.let { lng -> lat to lng } }
+        } else null
         if (runId > 0L) {
             serviceScope.launch {
+                startWeatherJob?.join()
+                val startWeather = startWeatherSummary
+                val endWeather = weatherCoordinates?.let { (lat, lng) ->
+                    WeatherClient.current(lat, lng)?.displayText()
+                }
                 // Flush queued fixes first: elevation, splits and PR cache read from the DB
                 flushPendingGps()
                 val gpsRows = database.gpsDao().getGpsForRun(runId)
@@ -903,6 +938,8 @@ class TrackingService : Service(), SensorAdapter.Callback {
                         createdAt = now,
                         modifiedAt = now,
                         activityType = activityType,
+                        startWeatherSummary = startWeather,
+                        endWeatherSummary = endWeather,
                     )
                     )
                     recordDiagnostics(runId, elapsedMs, distance)
