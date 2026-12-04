@@ -13,6 +13,7 @@ import androidx.room.withTransaction
 import dev.schrammel.personal_running_tracker.data.AppDatabase
 import dev.schrammel.personal_running_tracker.data.GpsEntity
 import dev.schrammel.personal_running_tracker.data.RunEntity
+import dev.schrammel.personal_running_tracker.domain.PersonalBestTracker
 import dev.schrammel.personal_running_tracker.data.RunDiagnostic
 import dev.schrammel.personal_running_tracker.data.RunEvent
 import dev.schrammel.personal_running_tracker.data.RunStateEntity
@@ -29,6 +30,9 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import java.util.concurrent.TimeUnit
+
+import dev.schrammel.personal_running_tracker.data.LapDao
+import dev.schrammel.personal_running_tracker.data.LapEntity
 
 class TrackingService : Service(), SensorAdapter.Callback {
 
@@ -89,6 +93,10 @@ class TrackingService : Service(), SensorAdapter.Callback {
     private var stepHistory = ArrayDeque<Pair<Long, Long>>() // (timeMs, cumulativeTotalSteps)
     private var lastStepCountAtLastFix: Long = 0L
     private var activityType: String = "OUTDOOR_RUN"  // NEW: indoor/outdoor mode
+    // Lap tracking
+    private var lapCount: Int = 0
+    private var lapStartTimestamp: Long = 0L
+    private var lapStartDistance: Double = 0.0
 
     // Public API for MainActivity to query live state
     fun isRunningFlag(): Boolean = isRunning
@@ -328,6 +336,9 @@ class TrackingService : Service(), SensorAdapter.Callback {
             runSegmentMs = 0L
             walkSegmentMs = 0L
             markerCount = 0
+            lapCount = 0
+            lapStartTimestamp = segmentStartMs
+            lapStartDistance = 0.0
             segmentStartMs = System.currentTimeMillis()
             lastLat = null
             lastLng = null
@@ -492,6 +503,7 @@ class TrackingService : Service(), SensorAdapter.Callback {
         val now = System.currentTimeMillis()
         stepHistory.addLast(now to totalSteps)
         while (stepHistory.size > 200) stepHistory.removeFirst()
+        checkAutoLap()
     }
 
     override fun onAccelerometerMagnitude(magnitude: Double) {}
@@ -519,6 +531,7 @@ class TrackingService : Service(), SensorAdapter.Callback {
         lastFixTimeMs = timeMs
         lastFixGapMs = gapMs
         rawGpsDistanceMeters += segment
+        checkAutoLap()
         if (accuracy > maxAccuracyMetersSeen) maxAccuracyMetersSeen = accuracy
         lastAccuracyMeters = accuracy
         // Speed: trust the GPS-reported value when present, otherwise derive it
@@ -597,6 +610,69 @@ class TrackingService : Service(), SensorAdapter.Callback {
             wakeLock?.release()
             wakeLock = null
         }
+    }
+
+    /** Auto-lap: when cumulative distance crosses the next autoLapDistanceMeters mark, record a lap. */
+    private fun checkAutoLap() {
+        val autoDistance = prefs.autoLapDistanceMeters
+        if (autoDistance <= 0.0 || !isRunning) return
+        val target = (lapCount + 1) * autoDistance
+        val current = currentDistanceMeters()
+        if (current >= target - 1e-9) {
+            recordAutoLap()
+        }
+    }
+
+    /** Record an auto lap at the current distance/time and advance the lap window. */
+    private fun recordAutoLap() {
+        val endTimeMs = System.currentTimeMillis()
+        val lapNumber = lapCount + 1
+        val startMs = lapStartTimestamp
+        val distance = currentDistanceMeters()
+        val durationSec = ((endTimeMs - startMs) / 1000.0)
+        val lap = LapEntity(
+            runId = runId,
+            lapNumber = lapNumber,
+            startTimestamp = startMs,
+            endTimestamp = endTimeMs,
+            distanceMeters = distance,
+            durationSeconds = durationSec.toLong(),
+            avgPace = if (durationSec > 0.0) (distance / durationSec) else 0.0,
+            avgSpeed = if (durationSec > 0.0) (distance / (durationSec * 1000.0)) else 0.0,
+            isManual = false
+        )
+        serviceScope.launch {
+            database.lapDao().insert(lap)
+        }
+        lapCount = lapNumber
+        lapStartTimestamp = endTimeMs
+        lapStartDistance = distance
+    }
+
+    /** Record a manual lap (mid-run marker) and advance the lap window. */
+    private fun recordManualLap(now: Long) {
+        if (!isRunning) return
+        val lapNumber = lapCount + 1
+        val startMs = lapStartTimestamp
+        val distance = currentDistanceMeters()
+        val durationSec = ((now - startMs) / 1000.0)
+        val lap = LapEntity(
+            runId = runId,
+            lapNumber = lapNumber,
+            startTimestamp = startMs,
+            endTimestamp = now,
+            distanceMeters = distance,
+            durationSeconds = durationSec.toLong(),
+            avgPace = if (durationSec > 0.0) (distance / durationSec) else 0.0,
+            avgSpeed = if (durationSec > 0.0) (distance / (durationSec * 1000.0)) else 0.0,
+            isManual = true
+        )
+        serviceScope.launch {
+            database.lapDao().insert(lap)
+        }
+        lapCount = lapNumber
+        lapStartTimestamp = now
+        lapStartDistance = distance
     }
 
     private fun haversineMeters(lat1: Double, lng1: Double, lat2: Double, lng2: Double): Double {
@@ -692,8 +768,14 @@ class TrackingService : Service(), SensorAdapter.Callback {
                     recordDiagnostics(runId, elapsedMs, distance)
                     computeAndStoreSplits(runId)
                     updatePersonalRecordCache(runId)
-                }
-                database.runStateDao().clear()
+                                        // Check for new personal best
+                                                        val allRuns = database.runDao().getAllRuns()
+                                                        val currentRun = database.runDao().getRunById(runId)
+                                                        if (currentRun != null && dev.schrammel.personal_running_tracker.domain.PersonalBestTracker.isNewPersonalBest(currentRun, allRuns)) {
+                                                            dev.schrammel.personal_running_tracker.domain.PersonalBestTracker.notifyNewPersonalBest(currentRun, getApplicationContext())
+                                                        }
+                                    }
+                                    database.runStateDao().clear()
             }
         }
         lastFinishedRunId = runId
@@ -844,6 +926,7 @@ class TrackingService : Service(), SensorAdapter.Callback {
                 )
             )
         }
+        recordManualLap(now)
     }
 
     override fun onDestroy() {

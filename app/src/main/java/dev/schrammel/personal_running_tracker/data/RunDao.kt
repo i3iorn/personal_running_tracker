@@ -17,6 +17,9 @@ interface RunDao {
     @Query("SELECT * FROM runs ORDER BY startTimestamp DESC")
     fun observeAllRuns(): Flow<List<RunEntity>>
 
+    @Query("SELECT * FROM runs ORDER BY startTimestamp DESC")
+    suspend fun getAllRuns(): List<RunEntity>
+
     @Query("SELECT * FROM runs WHERE id = :id")
     suspend fun getRunById(id: Long): RunEntity?
 

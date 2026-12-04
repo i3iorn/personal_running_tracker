@@ -1,6 +1,7 @@
 package dev.schrammel.personal_running_tracker
 
 import android.app.Application
+import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
 import android.os.Handler
@@ -90,6 +91,9 @@ class RunDetailActivity : AppLockActivity() {
         }
         findViewById<com.google.android.material.button.MaterialButton>(R.id.editRunButton)
             .setOnClickListener { showEditDialog(db, runId) }
+
+        findViewById<com.google.android.material.button.MaterialButton>(R.id.lapsButton)
+            .setOnClickListener { showLapActivity(db, runId) }
 
         lifecycleScope.launch {
             val run = withContext(Dispatchers.IO) { db.runDao().getRunById(runId) }
@@ -311,6 +315,12 @@ class RunDetailActivity : AppLockActivity() {
                 .setNegativeButton("Cancel", null)
                 .show()
         }
+    }
+
+    private fun showLapActivity(db: AppDatabase, runId: Long) {
+        val intent = Intent(this, LapActivity::class.java)
+        intent.putExtra(LapActivity.EXTRA_RUN_ID, runId)
+        startActivity(intent)
     }
 
     override fun onStart() { super.onStart(); mapView.onStart() }

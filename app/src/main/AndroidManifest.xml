@@ -33,6 +33,7 @@
 
         <activity android:name=".TargetsActivity" android:exported="false" />
         <activity android:name=".GoalsActivity" android:exported="false" />
+        <activity android:name=".LapActivity" android:exported="false" />
 
         <!-- Foreground service (location) used for all recording. -->
         <service android:name=".tracking.TrackingService" android:exported="false"
