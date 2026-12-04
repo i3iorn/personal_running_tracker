@@ -243,6 +243,12 @@ class MainActivity : AppLockActivity() {
         binding.statsButton.setOnClickListener {
             startActivity(android.content.Intent(this, StatisticsActivity::class.java))
         }
+        binding.targetsButton.setOnClickListener {
+            startActivity(android.content.Intent(this, TargetsActivity::class.java))
+        }
+        binding.goalsButton.setOnClickListener {
+            startActivity(android.content.Intent(this, GoalsActivity::class.java))
+        }
         binding.exportButton.setOnClickListener { exportData() }
         binding.importButton.setOnClickListener { importGpx() }
         binding.backupButton.setOnClickListener { backupData() }

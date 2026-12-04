@@ -235,10 +235,24 @@ class SettingsActivity : AppLockActivity() {
             "When enabled, a camera button appears on the run screen to capture photos attached to the run.")
 
         section("Run feel")
-        switch("Ask how you felt after run", { prefs.askRunFeelEnabled }, { prefs.askRunFeelEnabled = it },
-            "When enabled, prompts for a 1-5 feel rating after finishing a run.")
+                switch("Ask how you felt after run", { prefs.askRunFeelEnabled }, { prefs.askRunFeelEnabled = it },
+                    "When enabled, prompts for a 1-5 feel rating after finishing a run.")
 
-        section("Import & charts")
+                section("Target & goals defaults")
+                choice("Default target kind", listOf("DISTANCE", "PACE", "DURATION", "RACE"),
+                    { prefs.defaultTargetKind }, { prefs.defaultTargetKind = it },
+                    "Kind of target to auto-create when starting a new target from the FAB.")
+                slider("Default target value", 100.0, 50_000.0, 100.0, { prefs.defaultTargetValue },
+                    { prefs.defaultTargetValue = it }, "m/s", 5000.0,
+                    "Default value when auto-creating a new target (e.g. distance in metres or duration in seconds).")
+                choice("Default goal kind", listOf("DISTANCE", "TIME", "PACE", "RACE"),
+                    { prefs.defaultGoalKind }, { prefs.defaultGoalKind = it },
+                    "Kind of goal to track in recurring periods.")
+                slider("Default goal value", 100.0, 50_000.0, 100.0, { prefs.defaultGoalValue },
+                    { prefs.defaultGoalValue = it }, "m/s", 5000.0,
+                    "Default target value for auto-tracked recurring goals.")
+
+                section("Import & charts")
         slider("GPX import max size", 1.0, 20.0, 1.0, { prefs.importMaxMb.toDouble() },
             { prefs.importMaxMb = it.toInt() }, "MB", 10.0,
             "Files larger than this are refused when importing GPX — a guard " +

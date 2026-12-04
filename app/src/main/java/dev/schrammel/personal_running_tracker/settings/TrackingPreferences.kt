@@ -269,4 +269,20 @@ class TrackingPreferences(context: Context) {
     var mapAssistedMeters: Float
         get() = prefs.getFloat("map_assisted_meters", 25f).coerceIn(1f, 500f)
         set(value) { prefs.edit().putFloat("map_assisted_meters", value).apply() }
+
+    var defaultTargetKind: String
+        get() = prefs.getString("default_target_kind", "DISTANCE") ?: "DISTANCE"
+        set(value) { prefs.edit().putString("default_target_kind", value).apply() }
+
+    var defaultTargetValue: Double
+        get() = prefs.getFloat("default_target_value", 5000f).coerceIn(100f, 50_000f).toDouble()
+        set(value) { prefs.edit().putFloat("default_target_value", value.toFloat()).apply() }
+
+    var defaultGoalKind: String
+        get() = prefs.getString("default_goal_kind", "DISTANCE") ?: "DISTANCE"
+        set(value) { prefs.edit().putString("default_goal_kind", value).apply() }
+
+    var defaultGoalValue: Double
+        get() = prefs.getFloat("default_goal_value", 5000f).coerceIn(100f, 50_000f).toDouble()
+        set(value) { prefs.edit().putFloat("default_goal_value", value.toFloat()).apply() }
 }
