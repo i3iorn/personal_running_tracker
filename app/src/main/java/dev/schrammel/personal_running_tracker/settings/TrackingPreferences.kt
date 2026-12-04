@@ -285,4 +285,20 @@ class TrackingPreferences(context: Context) {
     var defaultGoalValue: Double
         get() = prefs.getFloat("default_goal_value", 5000f).coerceIn(100f, 50_000f).toDouble()
         set(value) { prefs.edit().putFloat("default_goal_value", value.toFloat()).apply() }
+
+    // ----- Routes (Phase 5) -----
+    /** Alert when the live position is farther than this from the followed route. */
+    var offRouteThresholdMeters: Float
+        get() = prefs.getFloat("off_route_threshold_meters", 50f).coerceIn(10f, 200f)
+        set(value) { prefs.edit().putFloat("off_route_threshold_meters", value).apply() }
+
+    /** Mean sampled-point distance allowed for two runs to count as the same route. */
+    var routeMatchToleranceMeters: Float
+        get() = prefs.getFloat("route_match_tolerance_meters", 75f).coerceIn(10f, 200f)
+        set(value) { prefs.edit().putFloat("route_match_tolerance_meters", value).apply() }
+
+    /** Saved route selected for off-route monitoring; 0 means no route is followed. */
+    var activeRouteId: Long
+        get() = prefs.getLong("active_route_id", 0L).coerceAtLeast(0L)
+        set(value) { prefs.edit().putLong("active_route_id", value.coerceAtLeast(0L)).apply() }
 }

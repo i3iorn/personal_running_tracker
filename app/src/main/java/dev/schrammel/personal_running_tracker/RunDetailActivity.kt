@@ -30,6 +30,14 @@ import org.maplibre.geojson.FeatureCollection
 import org.maplibre.geojson.LineString
 import org.maplibre.geojson.Point
 import dev.schrammel.personal_running_tracker.data.GpsEntity
+import dev.schrammel.personal_running_tracker.domain.route.RouteFingerprint
+import dev.schrammel.personal_running_tracker.domain.route.RouteMatchCandidate
+import dev.schrammel.personal_running_tracker.domain.route.RouteMatcher
+import dev.schrammel.personal_running_tracker.domain.route.RoutePoint
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import kotlin.math.abs
 
 /**
  * Shows a finished run: route map coloured by GPS reliability plus per-km splits.
@@ -148,6 +156,8 @@ class RunDetailActivity : AppLockActivity() {
                     units.distanceLabel(prefs.distanceUnit.name),
                     units.durationText(it.elapsedDurationSeconds),
                     avgPrimary)
+                val matchedText = withContext(Dispatchers.IO) { buildMatchedActivities(db, it, gps) }
+                findViewById<TextView>(R.id.matchedActivitiesText).text = matchedText
             }
             splitsText.text = if (splits.isEmpty()) "No splits recorded" else {
                 val prefs = dev.schrammel.personal_running_tracker.settings.TrackingPreferences(this@RunDetailActivity)
@@ -218,6 +228,82 @@ class RunDetailActivity : AppLockActivity() {
                     }
                 }
         }
+    }
+
+    private suspend fun buildMatchedActivities(
+        db: AppDatabase,
+        run: dev.schrammel.personal_running_tracker.data.RunEntity,
+        gps: List<GpsEntity>,
+    ): String {
+        val currentFingerprint = RouteFingerprint.from(
+            gps.map { RoutePoint(it.latitude, it.longitude) }
+        ) ?: return "Not enough GPS data for matched activities."
+        val prefs = dev.schrammel.personal_running_tracker.settings.TrackingPreferences(this)
+        val currentPace = if (run.averagePaceSecondsPerMeter > 0.0) {
+            run.averagePaceSecondsPerMeter * 1000.0
+        } else if (run.distanceMeters > 0.0) {
+            run.elapsedDurationSeconds / run.distanceMeters * 1000.0
+        } else {
+            0.0
+        }
+        val priorRuns = db.runDao().getAllRuns()
+            .filter {
+                it.id != run.id &&
+                    it.startTimestamp < run.startTimestamp &&
+                    it.activityType == run.activityType &&
+                    it.distanceMeters > 0.0
+            }
+            .take(100)
+        val candidates = priorRuns.mapNotNull { prior ->
+            val priorGps = db.gpsDao().getGpsForRun(prior.id)
+            val fingerprint = RouteFingerprint.from(
+                priorGps.map { RoutePoint(it.latitude, it.longitude) }
+            ) ?: return@mapNotNull null
+            RouteMatchCandidate(
+                runId = prior.id,
+                fingerprint = fingerprint,
+                distanceMeters = prior.distanceMeters,
+                durationSeconds = prior.elapsedDurationSeconds,
+                averagePaceSecondsPerKm = prior.averagePaceSecondsPerMeter * 1000.0,
+                startTimestampMs = prior.startTimestamp,
+            )
+        }
+        val matches = RouteMatcher.findMatches(
+            current = currentFingerprint,
+            currentPaceSecondsPerKm = currentPace,
+            candidates = candidates,
+            toleranceMeters = prefs.routeMatchToleranceMeters.toDouble(),
+            maxResults = 5,
+            currentDistanceMeters = run.distanceMeters,
+        )
+        if (matches.isEmpty()) return "No matched activities on this route yet."
+        val dateFormat = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+        val units = dev.schrammel.personal_running_tracker.domain.units.Units
+        val lines = matches.map { match ->
+            val paceDelta = match.paceDeltaSecondsPerKm
+            val paceNote = when {
+                abs(paceDelta) < 1.0 -> "even pace"
+                paceDelta > 0.0 -> String.format(Locale.US, "prior %.0f s/km faster", paceDelta)
+                else -> String.format(Locale.US, "prior %.0f s/km slower", -paceDelta)
+            }
+            val distanceNote = when {
+                abs(match.distanceDeltaMeters) < 50.0 -> ""
+                match.distanceDeltaMeters > 0.0 ->
+                    String.format(Locale.US, " · today %+.0f m longer", match.distanceDeltaMeters)
+                else -> String.format(Locale.US, " · today %+.0f m shorter", match.distanceDeltaMeters)
+            }
+            String.format(
+                Locale.US,
+                "• %s · %.2f %s · %s · %s%s",
+                dateFormat.format(Date(match.startTimestampMs)),
+                units.distance(match.distanceMeters, prefs.distanceUnit.name),
+                units.distanceLabel(prefs.distanceUnit.name),
+                units.durationText(match.durationSeconds),
+                paceNote,
+                distanceNote,
+            )
+        }
+        return "Matched activities (${matches.size}):\n" + lines.joinToString("\n")
     }
 
     private fun toggleReplay() {

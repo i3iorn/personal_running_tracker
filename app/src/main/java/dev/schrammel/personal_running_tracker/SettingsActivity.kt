@@ -291,6 +291,16 @@ class SettingsActivity : AppLockActivity() {
             "How often live tracking state and queued GPS fixes are written. " +
                 "Smaller = less data lost in a crash, slightly more battery.")
 
+        section("Routes & off-route alerts")
+        slider("Off-route alert distance", 10.0, 200.0, 10.0, { prefs.offRouteThresholdMeters.toDouble() },
+            { prefs.offRouteThresholdMeters = it.toFloat() }, "m", 50.0,
+            "While following a saved route, a notification is posted when you move farther " +
+                "than this from the route line. The alert resets once you are back on course.")
+        slider("Route match tolerance", 10.0, 200.0, 5.0, { prefs.routeMatchToleranceMeters.toDouble() },
+            { prefs.routeMatchToleranceMeters = it.toFloat() }, "m", 75.0,
+            "Prior runs are treated as the same route when their evenly sampled GPS points " +
+                "stay within this average distance. Raise it for noisy GPS or slightly varied paths.")
+
         section("Route map colouring")
         slider("Reliable segment max error", 2.0, 18.0, 1.0, { prefs.mapReliableMeters.toDouble() },
             { prefs.mapReliableMeters = it.toFloat() }, "m", 10.0,

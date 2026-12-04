@@ -20,6 +20,8 @@ import dev.schrammel.personal_running_tracker.data.RunStateEntity
 import dev.schrammel.personal_running_tracker.data.SplitEntity
 import dev.schrammel.personal_running_tracker.domain.split.GpsPoint
 import dev.schrammel.personal_running_tracker.domain.split.SplitCalculator
+import dev.schrammel.personal_running_tracker.domain.route.RouteDeviationChecker
+import dev.schrammel.personal_running_tracker.domain.route.RoutePoint
 import dev.schrammel.personal_running_tracker.domain.sensor.GpsAnchor
 import dev.schrammel.personal_running_tracker.domain.sensor.SensorFusion
 import dev.schrammel.personal_running_tracker.settings.TrackingPreferences
@@ -29,6 +31,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import java.util.Locale
 import java.util.concurrent.TimeUnit
 
 import dev.schrammel.personal_running_tracker.data.LapDao
@@ -44,6 +47,7 @@ class TrackingService : Service(), SensorAdapter.Callback {
         const val ACTION_FINISH_RUN = "action_finish_run"
         const val ACTION_DISCARD_RUN = "action_discard_run"
         const val ACTION_MARK_RUN = "action_mark_run"
+        private const val ROUTE_ALERT_NOTIFICATION_ID = 2
     }
 
     private val serviceScope = CoroutineScope(Dispatchers.Default + SupervisorJob())
@@ -97,6 +101,10 @@ class TrackingService : Service(), SensorAdapter.Callback {
     private var lapCount: Int = 0
     private var lapStartTimestamp: Long = 0L
     private var lapStartDistance: Double = 0.0
+    // Followed route (Phase 5): loaded on start, checked per fix
+    @Volatile private var routeChecker: RouteDeviationChecker? = null
+    @Volatile private var activeRouteName: String = ""
+    private var offRouteAlerted: Boolean = false
 
     // Public API for MainActivity to query live state
     fun isRunningFlag(): Boolean = isRunning
@@ -281,6 +289,7 @@ class TrackingService : Service(), SensorAdapter.Callback {
             uncertaintyPerStepMeters = 5.0,
         )
         baseDistanceMeters = state.distanceMeters
+        loadFollowedRoute()
     }
 
     private suspend fun persistState() {
@@ -304,8 +313,14 @@ class TrackingService : Service(), SensorAdapter.Callback {
             "Tracking",
             NotificationManager.IMPORTANCE_LOW
         ).apply { description = "Active run tracking" }
+        val routeChannel = NotificationChannel(
+            "route_alerts_channel",
+            "Route alerts",
+            NotificationManager.IMPORTANCE_DEFAULT
+        ).apply { description = "Off-route notifications while following a saved route" }
         val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         manager.createNotificationChannel(channel)
+        manager.createNotificationChannel(routeChannel)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -361,10 +376,29 @@ class TrackingService : Service(), SensorAdapter.Callback {
             segmentStartMs = System.currentTimeMillis()
         }
         activityType = prefs.defaultActivityType
+        loadFollowedRoute()
         startForegroundIfNeeded()
         startLocationUpdates(activityType)
         startSensorUpdates()
         publishWidgetStatus(force = true)
+    }
+
+    /** Loads the saved route selected in RouteActivity, if any, for off-route monitoring. */
+    private fun loadFollowedRoute() {
+        routeChecker = null
+        offRouteAlerted = false
+        activeRouteName = ""
+        val routeId = prefs.activeRouteId
+        if (routeId <= 0L) return
+        serviceScope.launch {
+            val route = database.routeDao().getById(routeId) ?: return@launch
+            val points = database.routePointDao().getPointsForRoute(routeId)
+            if (points.size < 2) return@launch
+            activeRouteName = route.name
+            routeChecker = RouteDeviationChecker(
+                points.map { RoutePoint(it.latitude, it.longitude) }
+            )
+        }
     }
 
     private fun getBatteryLevel(): Int? {
@@ -577,6 +611,7 @@ class TrackingService : Service(), SensorAdapter.Callback {
         publishWidgetStatus()
         lastLat = lat
         lastLng = lng
+        checkRouteDeviation(lat, lng, accuracy)
 
         // Queue the fix; persisted in batches on the persist loop (ultra #4)
         synchronized(pendingGps) {
@@ -686,6 +721,54 @@ class TrackingService : Service(), SensorAdapter.Callback {
         return (R * c).coerceAtLeast(0.0)
     }
 
+    /**
+     * Off-route monitoring with a single alert per excursion. A fix whose accuracy
+     * is worse than twice the threshold is ignored to avoid noise from poor GPS.
+     */
+    private fun checkRouteDeviation(latitude: Double, longitude: Double, accuracyMeters: Float) {
+        if (!isRunning || isPaused) return
+        val checker = routeChecker ?: return
+        val threshold = prefs.offRouteThresholdMeters.toDouble()
+        if (accuracyMeters > threshold * 2.0) return
+        val distance = checker.distanceToRouteMeters(RoutePoint(latitude, longitude))
+        val offRoute = distance > threshold
+        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        if (offRoute && !offRouteAlerted) {
+            offRouteAlerted = true
+            manager.notify(ROUTE_ALERT_NOTIFICATION_ID, buildOffRouteNotification(distance, threshold))
+        } else if (!offRoute && offRouteAlerted && distance < threshold * 0.6) {
+            offRouteAlerted = false
+            manager.cancel(ROUTE_ALERT_NOTIFICATION_ID)
+        }
+    }
+
+    private fun buildOffRouteNotification(distance: Double, threshold: Double): Notification {
+        val label = activeRouteName.ifBlank { "your route" }
+        val openApp = PendingIntent.getActivity(
+            this,
+            0,
+            Intent(this, dev.schrammel.personal_running_tracker.MainActivity::class.java),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        return NotificationCompat.Builder(this, "route_alerts_channel")
+            .setContentTitle("Off route")
+            .setContentText(
+                String.format(Locale.US, "%.0f m from %s (alert at %.0f m)", distance, label, threshold)
+            )
+            .setSmallIcon(dev.schrammel.personal_running_tracker.R.drawable.ic_runner)
+            .setContentIntent(openApp)
+            .setAutoCancel(true)
+            .build()
+    }
+
+    private fun clearRouteState() {
+        routeChecker = null
+        offRouteAlerted = false
+        activeRouteName = ""
+        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        manager.cancel(ROUTE_ALERT_NOTIFICATION_ID)
+    }
+
     private fun pauseRun() {
         if (!isRunning || isPaused) return
         val now = System.currentTimeMillis()
@@ -726,6 +809,7 @@ class TrackingService : Service(), SensorAdapter.Callback {
         val walkMs = accumWalkMs + walkSegmentMs
         isRunning = false
         isPaused = false
+        clearRouteState()
         updateWakeLock(false)
         publishWidgetStatus(elapsedMs, distanceOverride = currentDistanceMeters(), force = true)
         stopLocationUpdates()
@@ -874,6 +958,7 @@ class TrackingService : Service(), SensorAdapter.Callback {
     private fun discardRun() {
         isRunning = false
         isPaused = false
+        clearRouteState()
         publishWidgetStatus(0L, 0.0, force = true)
         synchronized(pendingGps) { pendingGps.clear() }  // discarded run must not persist queued fixes
         stopLocationUpdates()
@@ -931,6 +1016,7 @@ class TrackingService : Service(), SensorAdapter.Callback {
 
     override fun onDestroy() {
         super.onDestroy()
+        clearRouteState()
         serviceScope.cancel()
         updateWakeLock(false)
         stopLocationUpdates()

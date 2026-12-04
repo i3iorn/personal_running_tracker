@@ -26,6 +26,10 @@
             </intent-filter>
         </activity>
 
+        <activity android:name=".RouteActivity" android:exported="false" />
+
+        <activity android:name=".SuggestedRoutesActivity" android:exported="false" />
+
         <activity android:name=".RunDetailActivity" android:exported="false" />
         <activity android:name=".StatisticsActivity" android:exported="false" />
 

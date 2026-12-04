@@ -27,6 +27,18 @@
         android:textColor="@color/rt_on_surface_variant"
         android:textSize="14sp" />
 
+    <TextView
+        android:id="@+id/matchedActivitiesText"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:paddingStart="16dp"
+        android:paddingEnd="16dp"
+        android:paddingBottom="8dp"
+        android:text="Checking for matched activities…"
+        android:textColor="@color/rt_on_surface_variant"
+        android:textSize="13sp"
+        android:accessibilityLiveRegion="polite" />
+
     <com.google.android.material.button.MaterialButton
         android:id="@+id/editRunButton"
         style="@style/Widget.MaterialComponents.Button.OutlinedButton"

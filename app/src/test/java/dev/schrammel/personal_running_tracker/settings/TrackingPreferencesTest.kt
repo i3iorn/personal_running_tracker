@@ -195,4 +195,31 @@ class TrackingPreferencesTest {
         prefs.indoorStrideLengthMeters = 5.0     // above ceiling
         assertEquals(2.0, prefs.indoorStrideLengthMeters, 0.01)
     }
+
+    @Test
+    fun `off route threshold clamped to range`() {
+        assertEquals(50f, prefs.offRouteThresholdMeters, 0.01f)
+        prefs.offRouteThresholdMeters = 1f       // below floor
+        assertEquals(10f, prefs.offRouteThresholdMeters, 0.01f)
+        prefs.offRouteThresholdMeters = 500f     // above ceiling
+        assertEquals(200f, prefs.offRouteThresholdMeters, 0.01f)
+    }
+
+    @Test
+    fun `route match tolerance clamped to range`() {
+        assertEquals(75f, prefs.routeMatchToleranceMeters, 0.01f)
+        prefs.routeMatchToleranceMeters = 1f
+        assertEquals(10f, prefs.routeMatchToleranceMeters, 0.01f)
+        prefs.routeMatchToleranceMeters = 500f
+        assertEquals(200f, prefs.routeMatchToleranceMeters, 0.01f)
+    }
+
+    @Test
+    fun `active route id defaults to zero and rejects negatives`() {
+        assertEquals(0L, prefs.activeRouteId)
+        prefs.activeRouteId = 42L
+        assertEquals(42L, prefs.activeRouteId)
+        prefs.activeRouteId = -3L
+        assertEquals(0L, prefs.activeRouteId)
+    }
 }

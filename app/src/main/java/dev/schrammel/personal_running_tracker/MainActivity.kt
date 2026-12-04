@@ -120,6 +120,7 @@ class MainActivity : AppLockActivity() {
         binding.exportButton.visibility = configVisible
         binding.profileText.visibility = configVisible
         binding.statsButton.visibility = configVisible
+        binding.routesRow.visibility = configVisible
     }
 
     private fun updateRunMetrics(svc: TrackingService) {
@@ -249,11 +250,18 @@ class MainActivity : AppLockActivity() {
         binding.goalsButton.setOnClickListener {
             startActivity(android.content.Intent(this, GoalsActivity::class.java))
         }
+        binding.routeButton.setOnClickListener {
+            startActivity(android.content.Intent(this, RouteActivity::class.java))
+        }
+        binding.suggestedRoutesButton.setOnClickListener {
+            startActivity(android.content.Intent(this, SuggestedRoutesActivity::class.java))
+        }
         binding.exportButton.setOnClickListener { exportData() }
         binding.importButton.setOnClickListener { importGpx() }
         binding.backupButton.setOnClickListener { backupData() }
         binding.restoreButton.setOnClickListener { restoreData() }
         setupHistoryList()
+        refreshActiveRouteLabel()
         // Initialize activity type button text
         val prefs = TrackingPreferences(this)
         val currentLabels = mapOf(
@@ -306,6 +314,25 @@ class MainActivity : AppLockActivity() {
         if (bound) {
             unbindService(serviceConnection)
             bound = false
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        refreshActiveRouteLabel()
+    }
+
+    /** Shows the route selected for off-route monitoring, refreshed after returning from RouteActivity. */
+    private fun refreshActiveRouteLabel() {
+        val routeId = TrackingPreferences(this).activeRouteId
+        if (routeId <= 0L) {
+            binding.activeRouteText.text = "No route selected"
+            return
+        }
+        lifecycleScope.launch {
+            val db = AppDatabase.getInstance(applicationContext as Application)
+            val route = kotlinx.coroutines.withContext(Dispatchers.IO) { db.routeDao().getById(routeId) }
+            binding.activeRouteText.text = route?.let { "Route: ${it.name}" } ?: "No route selected"
         }
     }
 

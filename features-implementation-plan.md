@@ -40,6 +40,16 @@ Project conventions to obey (from PLAN.md, TrackingPreferences.kt, SettingsActiv
 - Migration 5→6 creates all new tables with correct schema
 - ActivityType enum (OUTDOOR_RUN, TREADMILL, ELLIPTICAL, WEIGHT_ROOM, STOPWATCH)
 
+### Phase 5 — Routes & Matched Activities (5.6, 6.1)
+- `RouteActivity` MapLibre draw mode: tap to add points, undo/clear, polyline + point overlay, saved-route picker, save/update, and "Follow" selection
+- `RouteDeviationChecker` pure point-to-segment off-route distance check
+- `TrackingService` loads the followed route on start, checks each fix with GPS-accuracy gating, posts a `route_alerts_channel` notification on the first off-route fix, and clears it on return/finish
+- `RouteFingerprint` distance-resampled GPS polyline fingerprint
+- `RouteMatcher` shape matching (forward and reversed) with length-ratio and sampled-distance tolerances
+- `RunDetailActivity` "Matched activities" section with prior same-route runs, pace delta and distance delta
+- Settings: `offRouteThresholdMeters` (10–200 m, default 50), `routeMatchToleranceMeters` (10–200 m, default 75), `activeRouteId`
+- Unit tests: fingerprint resampling, forward/reversed matching, tolerance/length filtering, delta signs, off-route segment geometry, preference clamping
+
 ---
 
 ## Remaining Work
@@ -79,13 +89,6 @@ Project conventions to obey (from PLAN.md, TrackingPreferences.kt, SettingsActiv
 - MilestoneChecker — first run, distance milestones (5k, 10k, 21.1k, 42.2k, 100k total)
 - Notification channel `milestones`; posts on PR/milestone at finishRun()
 - Settings: milestoneNotificationsEnabled switch
-
-### Phase 5 — Routes & Matched Activities (5.6, 6.1)
-**Goal:** Route drawing, navigation, matched activities.
-- RouteActivity: MapLibre draw mode (tap to add points, draw polyline, save)
-- RouteDeviationChecker — off-route alert during run (offRouteThresholdMeters slider)
-- RouteFingerprint + RouteMatcher — fingerprint GPS polyline, match against history
-- RunDetailActivity: "Matched activities" section with prior runs on same route + deltas
 
 ### Phase 6 — Suggested Routes & Heatmaps (6.2, 6.4)
 **Goal:** Local-only route suggestions and personal heatmap.
@@ -138,7 +141,6 @@ Remaining TrackingPreferences + SettingsActivity sliders/switches to add:
 - defaultTargetKind, defaultTargetValue
 - defaultGoalKind, defaultGoalValue
 - milestoneNotificationsEnabled (switch, default true)
-- offRouteThresholdMeters (slider, 10–200m, default 50m)
 - Pace zone boundaries ×5 (percent of threshold pace)
 
 ---
