@@ -1,6 +1,7 @@
 package dev.schrammel.personal_running_tracker
 
 import android.app.Application
+import android.content.Intent
 import android.os.Bundle
 import android.widget.ArrayAdapter
 import android.widget.Spinner
@@ -34,6 +35,9 @@ class StatisticsActivity : AppLockActivity() {
         overview = findViewById(R.id.statsOverview)
         comparisonText = findViewById(R.id.statsComparison)
         prText = findViewById(R.id.prText)
+        findViewById<android.view.View>(R.id.heatmapButton).setOnClickListener {
+            startActivity(Intent(this, HeatmapActivity::class.java))
+        }
 
         val ranges = listOf(
             TimeRange.LAST_7_DAYS, TimeRange.LAST_30_DAYS, TimeRange.LAST_90_DAYS,

@@ -11,4 +11,10 @@ interface GpsDao {
 
     @Query("SELECT * FROM gps_observations WHERE runId = :runId ORDER BY timestamp ASC")
     suspend fun getGpsForRun(runId: Long): List<GpsEntity>
+
+    @Query("SELECT * FROM gps_observations WHERE runId IN (:runIds) ORDER BY runId ASC, timestamp ASC")
+    suspend fun getGpsForRuns(runIds: List<Long>): List<GpsEntity>
+
+    @Query("SELECT * FROM gps_observations ORDER BY timestamp ASC")
+    suspend fun getAllGps(): List<GpsEntity>
 }

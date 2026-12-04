@@ -222,4 +222,31 @@ class TrackingPreferencesTest {
         prefs.activeRouteId = -3L
         assertEquals(0L, prefs.activeRouteId)
     }
+
+    @Test
+    fun `route suggestion recent days clamped to range`() {
+        assertEquals(90, prefs.routeSuggestionRecentDays)
+        prefs.routeSuggestionRecentDays = 1
+        assertEquals(7, prefs.routeSuggestionRecentDays)
+        prefs.routeSuggestionRecentDays = 999
+        assertEquals(365, prefs.routeSuggestionRecentDays)
+    }
+
+    @Test
+    fun `route suggestion cluster radius clamped to range`() {
+        assertEquals(300f, prefs.routeSuggestionClusterRadiusMeters, 0.01f)
+        prefs.routeSuggestionClusterRadiusMeters = 1f
+        assertEquals(50f, prefs.routeSuggestionClusterRadiusMeters, 0.01f)
+        prefs.routeSuggestionClusterRadiusMeters = 5_000f
+        assertEquals(1_000f, prefs.routeSuggestionClusterRadiusMeters, 0.01f)
+    }
+
+    @Test
+    fun `heatmap cell size clamped to range`() {
+        assertEquals(100f, prefs.heatmapCellSizeMeters, 0.01f)
+        prefs.heatmapCellSizeMeters = 1f
+        assertEquals(25f, prefs.heatmapCellSizeMeters, 0.01f)
+        prefs.heatmapCellSizeMeters = 1_000f
+        assertEquals(500f, prefs.heatmapCellSizeMeters, 0.01f)
+    }
 }

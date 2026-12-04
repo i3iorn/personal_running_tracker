@@ -301,4 +301,20 @@ class TrackingPreferences(context: Context) {
     var activeRouteId: Long
         get() = prefs.getLong("active_route_id", 0L).coerceAtLeast(0L)
         set(value) { prefs.edit().putLong("active_route_id", value.coerceAtLeast(0L)).apply() }
+
+    // ----- Phase 6: suggested routes & personal heatmap -----
+    /** How far back to look when proposing routes from recent starts. */
+    var routeSuggestionRecentDays: Int
+        get() = prefs.getInt("route_suggestion_recent_days", 90).coerceIn(7, 365)
+        set(value) { prefs.edit().putInt("route_suggestion_recent_days", value).apply() }
+
+    /** Start points within this distance are treated as the same starting place. */
+    var routeSuggestionClusterRadiusMeters: Float
+        get() = prefs.getFloat("route_suggestion_cluster_radius_meters", 300f).coerceIn(50f, 1_000f)
+        set(value) { prefs.edit().putFloat("route_suggestion_cluster_radius_meters", value).apply() }
+
+    /** Grid cell edge length used to bin GPS points into the heatmap. */
+    var heatmapCellSizeMeters: Float
+        get() = prefs.getFloat("heatmap_cell_size_meters", 100f).coerceIn(25f, 500f)
+        set(value) { prefs.edit().putFloat("heatmap_cell_size_meters", value).apply() }
 }

@@ -31,6 +31,8 @@
 
         <activity android:name=".SuggestedRoutesActivity" android:exported="false" />
 
+        <activity android:name=".HeatmapActivity" android:exported="false" />
+
         <activity android:name=".OfflineMapsActivity" android:exported="false" />
 
         <activity android:name=".RunDetailActivity" android:exported="false" />

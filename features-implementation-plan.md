@@ -50,6 +50,15 @@ Project conventions to obey (from PLAN.md, TrackingPreferences.kt, SettingsActiv
 - Settings: `offRouteThresholdMeters` (10–200 m, default 50), `routeMatchToleranceMeters` (10–200 m, default 75), `activeRouteId`
 - Unit tests: fingerprint resampling, forward/reversed matching, tolerance/length filtering, delta signs, off-route segment geometry, preference clamping
 
+### Phase 6 — Suggested Routes & Heatmaps (6.2, 6.4)
+- `RouteSuggester` pure domain: clusters recent run start points by a configurable radius, computes average/common distance and circular-mean heading, and picks a representative run
+- `HeatmapGridBuilder` pure domain: bins valid GPS fixes into metre-sized lat/lng cells, normalizes counts to [0, 1], and caps the overlay cell count
+- `SuggestedRoutesActivity` lists start clusters with run count, usual distance, heading and last date; creating one saves a route from the representative run and opens it in `RouteActivity`
+- `HeatmapActivity` MapLibre circle overlay whose radius/opacity scale with per-cell intensity and auto-fits the populated area
+- Statistics screen "Open personal heatmap" shortcut
+- Settings: suggestion history window (7–365 days, default 90), start cluster radius (50–1000 m, default 300), heatmap cell size (25–500 m, default 100)
+- Unit tests: clustering/radius, distance buckets, representative selection, heading/circular mean/compass labels, grid grouping/normalization/cell cap/invalid points, preference clamping
+
 ### Phase 7 — Offline Maps (6.3)
 - `OfflineMapBounds` pure domain helper: corner normalization, validation, and slippy-map tile-count estimation
 - `OfflineMapManager` coroutine wrapper around MapLibre `OfflineManager` (create, list, status, delete, observe)
@@ -97,12 +106,6 @@ Project conventions to obey (from PLAN.md, TrackingPreferences.kt, SettingsActiv
 - MilestoneChecker — first run, distance milestones (5k, 10k, 21.1k, 42.2k, 100k total)
 - Notification channel `milestones`; posts on PR/milestone at finishRun()
 - Settings: milestoneNotificationsEnabled switch
-
-### Phase 6 — Suggested Routes & Heatmaps (6.2, 6.4)
-**Goal:** Local-only route suggestions and personal heatmap.
-- RouteSuggester — cluster recent start points, propose common distances/headings
-- HeatmapGrid — bin all GPS points into lat/lng cells, normalize intensity [0,1]
-- StatisticsActivity/HeatmapActivity: MapLibre overlay (circle or heatmap layer)
 
 ### Phase 8 — Music Integration (3.1)
 **Goal:** Media session controls from run screen.

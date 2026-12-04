@@ -10,6 +10,7 @@ No personal data is collected, transmitted, or stored remotely. All data generat
 
 - No internet permission is required for core functionality.
 - The app requests `INTERNET` only for optional map tile rendering and for user-initiated offline map downloads. Both are opt-in; recording a run never requires network access.
+- Suggested routes and the personal heatmap are computed entirely on-device from local GPS history. Only map tiles are requested; your tracks and derived suggestions are never uploaded.
 - No analytics, telemetry, crash reporting, or advertising SDKs are included.
 
 ## Storage

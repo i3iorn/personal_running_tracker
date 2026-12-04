@@ -309,6 +309,19 @@ class SettingsActivity : AppLockActivity() {
             { prefs.mapAssistedMeters = it.toFloat() }, "m", 25.0,
             "Amber band boundary; worse errors draw red.")
 
+        section("Suggested routes & heatmap")
+        slider("Suggestion history window", 7.0, 365.0, 1.0, { prefs.routeSuggestionRecentDays.toDouble() },
+            { prefs.routeSuggestionRecentDays = it.toInt() }, "days", 90.0,
+            "Only runs within this many days are considered when proposing repeated routes.")
+        slider("Start cluster radius", 50.0, 1_000.0, 50.0, { prefs.routeSuggestionClusterRadiusMeters.toDouble() },
+            { prefs.routeSuggestionClusterRadiusMeters = it.toFloat() }, "m", 300.0,
+            "Runs that started within this distance of each other are grouped into one suggestion. " +
+                "Increase it if your GPS start point wanders.")
+        slider("Heatmap cell size", 25.0, 500.0, 25.0, { prefs.heatmapCellSizeMeters.toDouble() },
+            { prefs.heatmapCellSizeMeters = it.toFloat() }, "m", 100.0,
+            "GPS samples are grouped into square cells of this size before drawing the heatmap. " +
+                "Smaller cells show more detail but create more overlay data.")
+
         section("About")
         label("Personal Running Tracker v${BuildConfig.VERSION_NAME}\nOffline-first, sensor-assisted GPS tracking.\nAll data stays on this device.")
     }
