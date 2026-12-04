@@ -10,6 +10,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import dev.schrammel.personal_running_tracker.data.AppDatabase
 import dev.schrammel.personal_running_tracker.data.toRecord
+import dev.schrammel.personal_running_tracker.data.toObservation
 import dev.schrammel.personal_running_tracker.domain.split.GpsPoint
 import dev.schrammel.personal_running_tracker.domain.stats.Comparison
 import dev.schrammel.personal_running_tracker.domain.stats.PersonalRecord
@@ -75,14 +76,41 @@ class StatisticsActivity : AppLockActivity() {
                 val rolling = StatisticsEngine.rollingDistance(allRuns, prefs().rollingWindowDays, now)
                 val trends = StatisticsEngine.weeklyTrends(allRuns, prefs().chartWeeks, now)
                 val distribution = StatisticsEngine.distanceDistribution(allRuns)
+                val prefs = prefs()
+                val fitness = dev.schrammel.personal_running_tracker.domain.stats.FitnessFreshnessCalculator.compute(
+                    allRuns, now, prefs.fitnessDecayDays, prefs.fatigueDecayDays, prefs.gapCoefficient)
+                val paceZoneTotals = mutableMapOf<Int, Long>()
+                for (run in filtered.filter { it.activityType == "OUTDOOR_RUN" }) {
+                    val observations = db.gpsDao().getGpsForRun(run.id).map { it.toObservation() }
+                    dev.schrammel.personal_running_tracker.domain.stats.PaceZoneCalculator
+                        .computeZones(observations, prefs.gapCoefficient, listOf(
+                            prefs.paceZoneBoundary1Percent, prefs.paceZoneBoundary2Percent,
+                            prefs.paceZoneBoundary3Percent, prefs.paceZoneBoundary4Percent,
+                        )).forEach { (zone, seconds) ->
+                            paceZoneTotals[zone] = (paceZoneTotals[zone] ?: 0L) + seconds
+                        }
+                }
+                val targetProgress = db.targetDao().getAll().map { target ->
+                    "${target.kind}: ${(dev.schrammel.personal_running_tracker.domain.stats.TargetTracker(target).progress(allRuns, now).coerceIn(0.0, 1.0) * 100).toInt()}%"
+                }
+                val goalProgress = db.goalDao().getAll().map { goal ->
+                    "${goal.period.lowercase()}: ${(dev.schrammel.personal_running_tracker.domain.stats.GoalEngine(goal).progress(allRuns, now).coerceIn(0.0, 1.0) * 100).toInt()}%"
+                }
 
                 ComputedStats(allRuns, totals, comparison,
                     rolling.reversed().map { it.second.toFloat() },
-                    trends, distribution)
+                    trends, distribution, fitness, paceZoneTotals, (targetProgress + goalProgress).joinToString("\n"))
             }
 
             overview.text = formatTotals(computed.totals)
             comparisonText.text = computed.comparison?.let { formatComparison(it) } ?: ""
+            findViewById<TextView>(R.id.fitnessFreshnessText).text =
+                dev.schrammel.personal_running_tracker.domain.stats.FitnessFreshnessCalculator.summary(
+                    computed.fitness.first, computed.fitness.second, computed.fitness.third) +
+                    "\n" + dev.schrammel.personal_running_tracker.domain.stats.FitnessFreshnessCalculator.freshnessTag(computed.fitness.third)
+            findViewById<TextView>(R.id.paceZonesText).text = "Pace zones (time): " +
+                (1..5).joinToString("  ") { "Z$it ${computed.paceZones[it] ?: 0}s" }
+            findViewById<TextView>(R.id.targetsGoalsProgressText).text = computed.targetGoalProgress
 
             val charts = findViewById<dev.schrammel.personal_running_tracker.view.BarChartView>(R.id.rollingChart)
             charts.setValues(computed.rolling)
@@ -106,6 +134,9 @@ class StatisticsActivity : AppLockActivity() {
         val rolling: List<Float>,
         val trends: List<Triple<Long, Double, Double>>,
         val distribution: List<Pair<String, Int>>,
+        val fitness: Triple<Long, Long, Long>,
+        val paceZones: Map<Int, Long>,
+        val targetGoalProgress: String,
     )
 
     private fun prefs() = dev.schrammel.personal_running_tracker.settings.TrackingPreferences(this)

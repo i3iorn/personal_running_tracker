@@ -286,6 +286,19 @@ class TrackingPreferences(context: Context) {
         get() = prefs.getFloat("default_goal_value", 5000f).coerceIn(100f, 50_000f).toDouble()
         set(value) { prefs.edit().putFloat("default_goal_value", value.toFloat()).apply() }
 
+    var paceZoneBoundary1Percent: Int
+        get() = prefs.getInt("pace_zone_boundary_1", 70).coerceIn(50, 90)
+        set(value) { prefs.edit().putInt("pace_zone_boundary_1", value).apply() }
+    var paceZoneBoundary2Percent: Int
+        get() = prefs.getInt("pace_zone_boundary_2", 85).coerceIn(paceZoneBoundary1Percent + 1, 100)
+        set(value) { prefs.edit().putInt("pace_zone_boundary_2", value).apply() }
+    var paceZoneBoundary3Percent: Int
+        get() = prefs.getInt("pace_zone_boundary_3", 95).coerceIn(paceZoneBoundary2Percent + 1, 110)
+        set(value) { prefs.edit().putInt("pace_zone_boundary_3", value).apply() }
+    var paceZoneBoundary4Percent: Int
+        get() = prefs.getInt("pace_zone_boundary_4", 105).coerceIn(paceZoneBoundary3Percent + 1, 125)
+        set(value) { prefs.edit().putInt("pace_zone_boundary_4", value).apply() }
+
     // ----- Routes (Phase 5) -----
     /** Alert when the live position is farther than this from the followed route. */
     var offRouteThresholdMeters: Float
@@ -317,4 +330,10 @@ class TrackingPreferences(context: Context) {
     var heatmapCellSizeMeters: Float
         get() = prefs.getFloat("heatmap_cell_size_meters", 100f).coerceIn(25f, 500f)
         set(value) { prefs.edit().putFloat("heatmap_cell_size_meters", value).apply() }
+
+    // ----- Phase 8: music controls -----
+    /** Shows transport controls for the active media session while recording. */
+    var mediaControlsEnabled: Boolean
+        get() = prefs.getBoolean("media_controls_enabled", false)
+        set(value) { prefs.edit().putBoolean("media_controls_enabled", value).apply() }
 }

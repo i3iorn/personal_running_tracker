@@ -60,6 +60,30 @@
                 android:fontFamily="monospace" />
 
             <TextView
+                android:id="@+id/fitnessFreshnessText"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:textColor="@color/rt_on_surface"
+                android:textSize="14sp" />
+
+            <TextView
+                android:id="@+id/paceZonesText"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:textColor="@color/rt_on_surface_variant"
+                android:textSize="13sp" />
+
+            <TextView
+                android:id="@+id/targetsGoalsProgressText"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:textColor="@color/rt_on_surface"
+                android:textSize="14sp" />
+
+            <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="16dp"

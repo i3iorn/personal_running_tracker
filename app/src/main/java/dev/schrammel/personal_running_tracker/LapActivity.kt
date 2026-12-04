@@ -4,12 +4,13 @@ import android.os.Bundle
 import android.widget.ArrayAdapter
 import android.widget.ListView
 import androidx.appcompat.app.AppCompatActivity
+import androidx.lifecycle.lifecycleScope
 import android.app.Application
 import dev.schrammel.personal_running_tracker.data.AppDatabase
 import dev.schrammel.personal_running_tracker.data.LapEntity
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class LapActivity : AppCompatActivity() {
 
@@ -34,19 +35,23 @@ class LapActivity : AppCompatActivity() {
 
     private fun lapList(runId: Long) {
         val ctx = applicationContext as Application
-        CoroutineScope(Dispatchers.IO).launch {
-            val laps = AppDatabase.getInstance(ctx).lapDao().getLapsForRun(runId)
+        lifecycleScope.launch {
+            val laps = withContext(Dispatchers.IO) { AppDatabase.getInstance(ctx).lapDao().getLapsForRun(runId) }
+            lapAdapter.clear()
             if (laps.isEmpty()) {
                 lapAdapter.add("No laps recorded for this run")
             } else {
                 for (lap in laps) {
                     val paceStr = if (lap.durationSeconds > 0) {
-                        String.format("%.1f", (lap.distanceMeters / lap.durationSeconds) * 3600.0)
+                        val secPerKm = lap.durationSeconds * 1000.0 / lap.distanceMeters.coerceAtLeast(1.0)
+                        "%d:%02d".format((secPerKm / 60).toInt(), secPerKm.toInt() % 60)
                     } else "—"
                     val durMin = if (lap.durationSeconds > 0) {
                         "${lap.durationSeconds / 60}m ${lap.durationSeconds % 60}s"
                     } else "0s"
-                    lapAdapter.add("Lap #${lap.lapNumber}: ${String.format("%.2f", lap.distanceMeters)} km | $durMin | Pace ${paceStr} s/km")
+                    val distanceKm = lap.distanceMeters / 1000.0
+                    val label = if (lap.isManual) "Manual" else "Auto"
+                    lapAdapter.add("Lap #${lap.lapNumber} ($label): ${String.format("%.2f", distanceKm)} km | $durMin | Pace $paceStr /km")
                 }
             }
         }

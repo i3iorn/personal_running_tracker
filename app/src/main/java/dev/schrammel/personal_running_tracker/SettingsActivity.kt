@@ -212,6 +212,8 @@ class SettingsActivity : AppLockActivity() {
         slider("Auto-lap distance", 100.0, 10_000.0, 100.0, { prefs.autoLapDistanceMeters },
             { prefs.autoLapDistanceMeters = it }, "m", 1000.0,
             "Distance at which an automatic lap is recorded. Default 1000 m = per kilometre.")
+        switch("Milestone notifications", { prefs.milestoneNotificationsEnabled }, { prefs.milestoneNotificationsEnabled = it },
+            "Notify when you complete your first run and reach lifetime distance milestones.")
 
         section("Grade Adjusted Pace")
         slider("GAP coefficient", 1.0, 30.0, 1.0, { prefs.gapCoefficient },
@@ -225,12 +227,26 @@ class SettingsActivity : AppLockActivity() {
         slider("Fatigue decay (days)", 1.0, 90.0, 1.0, { prefs.fatigueDecayDays.toDouble() },
             { prefs.fatigueDecayDays = it.toInt() }, "d", 7.0,
             "Half-life for fatigue accumulation (shorter = faster decay). Standard ~7 days.")
+        section("Pace zone boundaries (% threshold speed)")
+        slider("Zone 1 upper boundary", 50.0, 90.0, 1.0, { prefs.paceZoneBoundary1Percent.toDouble() }, { prefs.paceZoneBoundary1Percent = it.toInt() }, "%", 70.0)
+        slider("Zone 2 upper boundary", 71.0, 100.0, 1.0, { prefs.paceZoneBoundary2Percent.toDouble() }, { prefs.paceZoneBoundary2Percent = it.toInt() }, "%", 85.0)
+        slider("Zone 3 upper boundary", 86.0, 110.0, 1.0, { prefs.paceZoneBoundary3Percent.toDouble() }, { prefs.paceZoneBoundary3Percent = it.toInt() }, "%", 95.0)
+        slider("Zone 4 upper boundary", 96.0, 125.0, 1.0, { prefs.paceZoneBoundary4Percent.toDouble() }, { prefs.paceZoneBoundary4Percent = it.toInt() }, "%", 105.0)
 
         section("Safety & context")
         switch("Weather during activity", { prefs.weatherEnabled }, { prefs.weatherEnabled = it },
             "When enabled, fetches temperature and conditions at run start/end via open-meteo (no API key). Requires INTERNET permission.")
 
         section("Media")
+        switch("Music controls", { prefs.mediaControlsEnabled }, { prefs.mediaControlsEnabled = it },
+            "Shows play/pause/previous/next controls for the active music app on the run screen while recording. " +
+                "Android requires notification access before one app may see another app's media session; " +
+                "notification content is never read or stored.")
+        actionButton("Open notification access settings") {
+            startActivity(
+                android.content.Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+            )
+        }
         switch("Photos during run", { prefs.photosDuringRunEnabled }, { prefs.photosDuringRunEnabled = it },
             "When enabled, a camera button appears on the run screen to capture photos attached to the run.")
 
@@ -243,13 +259,13 @@ class SettingsActivity : AppLockActivity() {
                     { prefs.defaultTargetKind }, { prefs.defaultTargetKind = it },
                     "Kind of target to auto-create when starting a new target from the FAB.")
                 slider("Default target value", 100.0, 50_000.0, 100.0, { prefs.defaultTargetValue },
-                    { prefs.defaultTargetValue = it }, "m/s", 5000.0,
+                    { prefs.defaultTargetValue = it }, "", 5000.0,
                     "Default value when auto-creating a new target (e.g. distance in metres or duration in seconds).")
                 choice("Default goal kind", listOf("DISTANCE", "TIME", "PACE", "RACE"),
                     { prefs.defaultGoalKind }, { prefs.defaultGoalKind = it },
                     "Kind of goal to track in recurring periods.")
                 slider("Default goal value", 100.0, 50_000.0, 100.0, { prefs.defaultGoalValue },
-                    { prefs.defaultGoalValue = it }, "m/s", 5000.0,
+                    { prefs.defaultGoalValue = it }, "", 5000.0,
                     "Default target value for auto-tracked recurring goals.")
 
                 section("Import & charts")
@@ -432,6 +448,14 @@ class SettingsActivity : AppLockActivity() {
             contentDescription = labelText
             isChecked = get()
             setOnCheckedChangeListener { _, checked -> set(checked) }
+        })
+    }
+
+    private fun actionButton(labelText: String, onClick: () -> Unit) {
+        content().addView(com.google.android.material.button.MaterialButton(this).apply {
+            text = labelText
+            contentDescription = labelText
+            setOnClickListener { onClick() }
         })
     }
 

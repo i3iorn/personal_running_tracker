@@ -249,4 +249,13 @@ class TrackingPreferencesTest {
         prefs.heatmapCellSizeMeters = 1_000f
         assertEquals(500f, prefs.heatmapCellSizeMeters, 0.01f)
     }
+
+    @Test
+    fun `music controls default off and round trip`() {
+        assertEquals(false, prefs.mediaControlsEnabled)
+        prefs.mediaControlsEnabled = true
+        assertTrue(prefs.mediaControlsEnabled)
+        prefs.mediaControlsEnabled = false
+        assertEquals(false, prefs.mediaControlsEnabled)
+    }
 }

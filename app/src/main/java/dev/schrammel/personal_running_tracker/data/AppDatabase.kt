@@ -10,7 +10,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
 
 @TypeConverters(Converters::class)
-@Database(entities = [RunEntity::class, GpsEntity::class, SensorEntity::class, EstimatedPositionEntity::class, RunDiagnostic::class, SplitEntity::class, RunStateEntity::class, RunEvent::class, PersonalRecordCache::class, TargetEntity::class, GoalEntity::class, LapEntity::class, RouteEntity::class, RoutePointEntity::class, SafetyContactEntity::class, RunPhotoEntity::class, OfflineRegionEntity::class], version = 8, exportSchema = false)
+@Database(entities = [RunEntity::class, GpsEntity::class, SensorEntity::class, EstimatedPositionEntity::class, RunDiagnostic::class, SplitEntity::class, RunStateEntity::class, RunEvent::class, PersonalRecordCache::class, TargetEntity::class, GoalEntity::class, LapEntity::class, RouteEntity::class, RoutePointEntity::class, SafetyContactEntity::class, RunPhotoEntity::class, OfflineRegionEntity::class], version = 9, exportSchema = false)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun runDao(): RunDao
     abstract fun gpsDao(): GpsDao
@@ -54,7 +54,7 @@ abstract class AppDatabase : RoomDatabase() {
                 AppDatabase::class.java,
                 "personal_running_tracker.db"
             )
-                .addMigrations(MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
+                .addMigrations(MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
 
             encryption.passphrase?.let { passphrase ->
                 builder.openHelperFactory(SupportOpenHelperFactory(passphrase))
@@ -157,6 +157,13 @@ abstract class AppDatabase : RoomDatabase() {
                     "CREATE UNIQUE INDEX IF NOT EXISTS index_offline_regions_regionId " +
                         "ON offline_regions (regionId)"
                 )
+            }
+        }
+
+        /** Keeps the selected activity type when an in-progress run is restored. */
+        private val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE run_state ADD COLUMN activityType TEXT NOT NULL DEFAULT 'OUTDOOR_RUN'")
             }
         }
     }

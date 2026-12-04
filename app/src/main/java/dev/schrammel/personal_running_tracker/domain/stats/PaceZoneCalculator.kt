@@ -30,7 +30,8 @@ object PaceZoneCalculator {
      */
     fun computeZones(
         observations: List<GpsObservation>,
-        gapCoefficient: Double = 10.0
+        gapCoefficient: Double = 10.0,
+        zoneBoundariesPercent: List<Int> = listOf(70, 85, 95, 105),
     ): Map<Int, Long> {
         if (observations.size < 2) return emptyMap()
 
@@ -38,7 +39,10 @@ object PaceZoneCalculator {
         val thresholdSpeedMps = 1000.0 / thresholdPaceSecondsPerKm
 
         // Zone boundaries as fractions of threshold speed
-        val zoneRatios = listOf(0.7, 0.85, 0.95, 1.05)
+        val zoneRatios = zoneBoundariesPercent.take(4).let { values ->
+            if (values.size == 4 && values.zipWithNext().all { it.first < it.second }) values.map { it / 100.0 }
+            else listOf(0.7, 0.85, 0.95, 1.05)
+        }
 
         val zoneSeconds = mutableListOf<Double>(0.0, 0.0, 0.0, 0.0, 0.0) // 5 entries, index 0-4
 

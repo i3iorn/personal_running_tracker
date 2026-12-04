@@ -1,6 +1,9 @@
 package dev.schrammel.personal_running_tracker.tracking
 
 import android.content.Context
+import android.content.pm.PackageManager
+import android.Manifest
+import android.os.Build
 import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
@@ -82,7 +85,9 @@ class SensorAdapter(
         // motion batch keeps fusion responsive; the absolute step counter can
         // safely arrive less often because missed intervals are represented in
         // its cumulative counter value.
-        stepSensor?.let { registerBatched(stepListener, it, 1_000_000) }
+        val canReadSteps = Build.VERSION.SDK_INT < 29 ||
+            context.checkSelfPermission(Manifest.permission.ACTIVITY_RECOGNITION) == PackageManager.PERMISSION_GRANTED
+        if (canReadSteps) stepSensor?.let { registerBatched(stepListener, it, 1_000_000) }
         accelSensor?.let { registerBatched(accelListener, it, 200_000) }
         gyroSensor?.let { registerBatched(gyroListener, it, 200_000) }
         rotationSensor?.let { registerBatched(rotationListener, it, 500_000) }

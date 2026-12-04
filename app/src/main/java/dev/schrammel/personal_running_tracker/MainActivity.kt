@@ -37,6 +37,10 @@ import dev.schrammel.personal_running_tracker.data.toObservation
 import dev.schrammel.personal_running_tracker.data.toRecord
 import kotlinx.coroutines.flow.first
 import dev.schrammel.personal_running_tracker.databinding.ActivityMainBinding
+import dev.schrammel.personal_running_tracker.media.MediaCommand
+import dev.schrammel.personal_running_tracker.media.MediaPlaybackState
+import dev.schrammel.personal_running_tracker.media.MediaControlsVisibility
+import dev.schrammel.personal_running_tracker.media.MusicController
 import dev.schrammel.personal_running_tracker.settings.TrackingPreferences
 import dev.schrammel.personal_running_tracker.tracking.TrackingService
 import kotlinx.coroutines.CoroutineScope
@@ -52,6 +56,8 @@ class MainActivity : AppLockActivity() {
     private var trackingService: TrackingService? = null
     private var bound = false
     private var pendingBackupFile: File? = null
+    private lateinit var musicController: MusicController
+    private var mediaState = MediaPlaybackState()
 
     private val exportFolderPicker = registerForActivityResult(
         ActivityResultContracts.OpenDocumentTree(),
@@ -111,6 +117,7 @@ class MainActivity : AppLockActivity() {
         binding.pauseButton.visibility = if (running) View.VISIBLE else View.GONE
         binding.pauseButton.text = if (paused) "Resume" else "Pause"
         binding.markButton.visibility = if (running && !paused) View.VISIBLE else View.GONE
+        binding.lapButton.visibility = if (running && !paused) View.VISIBLE else View.GONE
         binding.discardButton.visibility = if (running) View.VISIBLE else View.GONE
         binding.finishButton.visibility = if (running) View.VISIBLE else View.GONE
         // Config surfaces are idle-only (declutter while running)
@@ -121,6 +128,31 @@ class MainActivity : AppLockActivity() {
         binding.profileText.visibility = configVisible
         binding.statsButton.visibility = configVisible
         binding.routesRow.visibility = configVisible
+        updateMediaVisibility()
+    }
+
+    /** Mirrors the active media session into the optional run-screen transport row. */
+    private fun renderMediaState(state: MediaPlaybackState) {
+        mediaState = state
+        val label = listOfNotNull(
+            state.title?.takeIf { it.isNotBlank() },
+            state.artist?.takeIf { it.isNotBlank() },
+        ).joinToString(" — ")
+        binding.mediaTrackText.text = label.ifBlank { "Music controls" }
+        binding.mediaPlayPauseButton.text = if (state.isPlaying) "Pause" else "Play"
+        binding.mediaPlayPauseButton.contentDescription =
+            if (state.isPlaying) "Pause music" else "Play music"
+        binding.mediaPreviousButton.isEnabled = state.canSkipPrevious
+        binding.mediaNextButton.isEnabled = state.canSkipNext
+        updateMediaVisibility()
+    }
+
+    /** Only while recording, only when enabled, and only with a live media session. */
+    private fun updateMediaVisibility() {
+        val running = trackingService?.isRunningFlag() == true
+        val enabled = TrackingPreferences(this).mediaControlsEnabled
+        binding.mediaRow.visibility =
+            if (MediaControlsVisibility.shouldShow(running, enabled, mediaState.hasSession)) View.VISIBLE else View.GONE
     }
 
     private fun updateRunMetrics(svc: TrackingService) {
@@ -212,6 +244,12 @@ class MainActivity : AppLockActivity() {
         }
     }
 
+    private val activityRecognitionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) actuallyStartRun() else binding.statusText.text = "Activity recognition permission required for indoor tracking"
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         binding = ActivityMainBinding.inflate(layoutInflater)
@@ -263,6 +301,22 @@ class MainActivity : AppLockActivity() {
         binding.importButton.setOnClickListener { importGpx() }
         binding.backupButton.setOnClickListener { backupData() }
         binding.restoreButton.setOnClickListener { restoreData() }
+        musicController = MusicController(this) { state ->
+            if (!isDestroyed) renderMediaState(state)
+        }
+        binding.mediaPreviousButton.setOnClickListener { musicController.dispatch(MediaCommand.PREVIOUS) }
+        binding.lapButton.setOnClickListener {
+            startService(Intent(this, TrackingService::class.java).apply {
+                action = TrackingService.ACTION_LAP
+            })
+        }
+        binding.mediaPlayPauseButton.setOnClickListener {
+            musicController.dispatch(MediaCommand.forPlaybackState(mediaState.isPlaying))
+        }
+        binding.mediaNextButton.setOnClickListener {
+            musicController.dispatch(MediaCommand.NEXT)
+        }
+        renderMediaState(MediaPlaybackState())
         setupHistoryList()
         refreshActiveRouteLabel()
         // Initialize activity type button text
@@ -312,17 +366,31 @@ class MainActivity : AppLockActivity() {
     }
 
     override fun onDestroy() {
-        super.onDestroy()
         uiHandler.removeCallbacks(uiTicker)
+        musicController.stop()
         if (bound) {
             unbindService(serviceConnection)
             bound = false
         }
+        super.onDestroy()
+    }
+
+    override fun onStop() {
+        musicController.stop()
+        super.onStop()
     }
 
     override fun onResume() {
         super.onResume()
         refreshActiveRouteLabel()
+        val prefs = TrackingPreferences(this)
+        if (prefs.mediaControlsEnabled) {
+            musicController.start()
+            musicController.refresh()
+        } else {
+            musicController.stop()
+            renderMediaState(MediaPlaybackState())
+        }
     }
 
     /** Shows the route selected for off-route monitoring, refreshed after returning from RouteActivity. */
@@ -702,12 +770,18 @@ class MainActivity : AppLockActivity() {
     }
 
     private fun startRun() {
+        val activityType = TrackingPreferences(this).defaultActivityType
+        if (activityType != "OUTDOOR_RUN") {
+            if (android.os.Build.VERSION.SDK_INT < 29 ||
+                ContextCompat.checkSelfPermission(this, Manifest.permission.ACTIVITY_RECOGNITION) == PackageManager.PERMISSION_GRANTED) {
+                actuallyStartRun()
+            } else {
+                activityRecognitionLauncher.launch(Manifest.permission.ACTIVITY_RECOGNITION)
+            }
+            return
+        }
         val granted = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION)
         if (granted == PackageManager.PERMISSION_GRANTED) {
-            actuallyStartRun()
-        } else if (TrackingPreferences(this).defaultActivityType != "OUTDOOR_RUN") {
-            // Indoor/stopwatch modes do not require location permission.
-            binding.statusText.text = "Indoor mode — no GPS needed"
             actuallyStartRun()
         } else {
             locationPermissionLauncher.launch(Manifest.permission.ACCESS_FINE_LOCATION)

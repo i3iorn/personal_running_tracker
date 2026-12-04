@@ -21,6 +21,7 @@ data class RunStateEntity(
     val stepCount: Long,
     val trackingProfile: String,
     val batteryStartPct: Int?,
+    val activityType: String = "OUTDOOR_RUN",
 )
 
 @Dao

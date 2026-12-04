@@ -47,6 +47,7 @@ class TrackingService : Service(), SensorAdapter.Callback {
         const val ACTION_FINISH_RUN = "action_finish_run"
         const val ACTION_DISCARD_RUN = "action_discard_run"
         const val ACTION_MARK_RUN = "action_mark_run"
+        const val ACTION_LAP = "action_lap"
         private const val ROUTE_ALERT_NOTIFICATION_ID = 2
     }
 
@@ -70,6 +71,8 @@ class TrackingService : Service(), SensorAdapter.Callback {
     private var lastLng: Double? = null
     private var trackingProfile: String = "Balanced"
     private var stepCount: Long = 0L
+    private var runStepBase: Long? = null
+    private var lastStepEventMs: Long = 0L
     private var batteryStartPct: Int? = null
     private var gpsFixCount: Int = 0
     private var sensorFixCount: Int = 0
@@ -99,6 +102,7 @@ class TrackingService : Service(), SensorAdapter.Callback {
     private var activityType: String = "OUTDOOR_RUN"  // NEW: indoor/outdoor mode
     // Lap tracking
     private var lapCount: Int = 0
+    private var nextAutoLapDistanceMeters: Double = 0.0
     private var lapStartTimestamp: Long = 0L
     private var lapStartDistance: Double = 0.0
     // Followed route (Phase 5): loaded on start, checked per fix
@@ -230,7 +234,7 @@ class TrackingService : Service(), SensorAdapter.Callback {
             trackingProfile = "Saver"
             prefs.trackingProfile = "Saver"
             stopLocationUpdates()
-            startLocationUpdates(trackingProfile)
+            startLocationUpdates()
             val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             val reason = if (inPowerSave) {
                 "Device power save active — switched to Battery Saver"
@@ -275,6 +279,8 @@ class TrackingService : Service(), SensorAdapter.Callback {
         segmentStartMs = System.currentTimeMillis()
         baseDistanceMeters = state.distanceMeters
         stepCount = state.stepCount
+        runStepBase = null // Re-anchor the hardware lifetime counter after process restoration.
+        activityType = state.activityType
         trackingProfile = state.trackingProfile
         batteryStartPct = state.batteryStartPct
         movingSegmentMs = prefs.runStateMovingSegmentMs
@@ -290,6 +296,19 @@ class TrackingService : Service(), SensorAdapter.Callback {
         )
         baseDistanceMeters = state.distanceMeters
         loadFollowedRoute()
+        lapCount = database.lapDao().getLapsForRun(runId).size
+        lapStartTimestamp = System.currentTimeMillis()
+        lapStartDistance = currentDistanceMeters()
+        val lapDistance = prefs.autoLapDistanceMeters
+        nextAutoLapDistanceMeters = if (lapDistance > 0) {
+            (kotlin.math.floor(currentDistanceMeters() / lapDistance) + 1.0) * lapDistance
+        } else 0.0
+        if (!isPaused) {
+            startForegroundIfNeeded()
+            startLocationUpdates()
+            startSensorUpdates()
+        }
+        publishWidgetStatus(force = true)
     }
 
     private suspend fun persistState() {
@@ -303,6 +322,7 @@ class TrackingService : Service(), SensorAdapter.Callback {
                 segmentStartMs = segmentStartMs, distanceMeters = currentDistanceMeters(),
                 stepCount = stepCount, trackingProfile = trackingProfile,
                 batteryStartPct = batteryStartPct,
+                activityType = activityType,
             )
         )
     }
@@ -318,9 +338,13 @@ class TrackingService : Service(), SensorAdapter.Callback {
             "Route alerts",
             NotificationManager.IMPORTANCE_DEFAULT
         ).apply { description = "Off-route notifications while following a saved route" }
+        val milestoneChannel = NotificationChannel(
+            "milestones", "Run milestones", NotificationManager.IMPORTANCE_DEFAULT
+        ).apply { description = "Personal records and lifetime running milestones" }
         val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         manager.createNotificationChannel(channel)
         manager.createNotificationChannel(routeChannel)
+        manager.createNotificationChannel(milestoneChannel)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -331,6 +355,7 @@ class TrackingService : Service(), SensorAdapter.Callback {
             ACTION_FINISH_RUN -> { finishRun(); START_NOT_STICKY }
             ACTION_DISCARD_RUN -> { discardRun(); START_NOT_STICKY }
             ACTION_MARK_RUN -> { markRun(); START_NOT_STICKY }
+            ACTION_LAP -> { recordManualLap(System.currentTimeMillis()); START_NOT_STICKY }
             else -> START_NOT_STICKY
         }
     }
@@ -351,8 +376,13 @@ class TrackingService : Service(), SensorAdapter.Callback {
             runSegmentMs = 0L
             walkSegmentMs = 0L
             markerCount = 0
+            stepCount = 0L
+            runStepBase = null
+            lastStepEventMs = 0L
+            stepHistory.clear()
             lapCount = 0
-            lapStartTimestamp = segmentStartMs
+            nextAutoLapDistanceMeters = prefs.autoLapDistanceMeters
+            lapStartTimestamp = System.currentTimeMillis()
             lapStartDistance = 0.0
             segmentStartMs = System.currentTimeMillis()
             lastLat = null
@@ -378,7 +408,7 @@ class TrackingService : Service(), SensorAdapter.Callback {
         activityType = prefs.defaultActivityType
         loadFollowedRoute()
         startForegroundIfNeeded()
-        startLocationUpdates(activityType)
+        startLocationUpdates()
         startSensorUpdates()
         publishWidgetStatus(force = true)
     }
@@ -437,23 +467,28 @@ class TrackingService : Service(), SensorAdapter.Callback {
             .setContentText("Tracking")
             .setSmallIcon(dev.schrammel.personal_running_tracker.R.drawable.ic_runner)
             .build()
+        val serviceType = if (activityType == "OUTDOOR_RUN") {
+            android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+        } else if (android.os.Build.VERSION.SDK_INT >= 34) {
+            android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_HEALTH
+        } else 0
         ServiceCompat.startForeground(
             this,
             1,
             notification,
-            android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+            serviceType
         )
     }
 
-    private fun startLocationUpdates(profile: String) {
+    private fun startLocationUpdates() {
+        if (activityType != "OUTDOOR_RUN") return
         if (locationListener != null) return
         val listener = LocationListener { location: Location -> onLocationChanged(location) }
         locationListener = listener
-        // Only request GPS location updates for outdoor runs.
-        if (profile == "OUTDOOR_RUN") {
+        runCatching {
             val effectiveSpeed = currentSpeedForGPS()
-            val adaptiveIntervalMs = adaptiveGpsMinIntervalMs(profile, effectiveSpeed)
-            val (minTimeMs, minDistanceMeters) = locationRequestParams(profile, adaptiveIntervalMs)
+            val adaptiveIntervalMs = adaptiveGpsMinIntervalMs(trackingProfile, effectiveSpeed)
+            val (minTimeMs, minDistanceMeters) = locationRequestParams(trackingProfile, adaptiveIntervalMs)
             locationManager.requestLocationUpdates(
                 minTimeMs,
                 minDistanceMeters,
@@ -461,7 +496,7 @@ class TrackingService : Service(), SensorAdapter.Callback {
                 listener,
                 android.os.Looper.getMainLooper()
             )
-        }
+        }.onFailure { locationListener = null }
     }
 
     /** Returns current effective speed for GPS interval adaptation. */
@@ -529,13 +564,31 @@ class TrackingService : Service(), SensorAdapter.Callback {
     }
 
     override fun onStepCount(totalSteps: Long) {
-        stepCount = totalSteps
+        if (!isRunning || isPaused) return
+        val now = System.currentTimeMillis()
+        val base = runStepBase
+        if (base == null) {
+            runStepBase = (totalSteps - stepCount).coerceAtLeast(0L)
+            lastStepEventMs = now
+        } else {
+            val updated = (totalSteps - base).coerceAtLeast(stepCount)
+            val delta = updated - stepCount
+            if (delta > 0 && lastStepEventMs > 0L && activityType != "OUTDOOR_RUN") {
+                val movementMs = (now - lastStepEventMs).coerceIn(0L, 15_000L)
+                val speed = delta * prefs.indoorStrideLengthMeters / (movementMs / 1000.0).coerceAtLeast(0.1)
+                movingSegmentMs += movementMs
+                if (speed >= prefs.runningSpeedThresholdMps) runSegmentMs += movementMs
+                else walkSegmentMs += movementMs
+                updateWakeLock(true)
+            }
+            stepCount = updated
+            lastStepEventMs = now
+        }
         sensorFixCount++
         // Sensor-assisted distance: pending estimate until the next GPS anchor verifies it
-        fusion?.onSensorStep(prefs.tuningStrideLengthMeters)
+        if (activityType == "OUTDOOR_RUN") fusion?.onSensorStep(prefs.tuningStrideLengthMeters)
         // Record step for live speed/movement detection between GPS fixes
-        val now = System.currentTimeMillis()
-        stepHistory.addLast(now to totalSteps)
+        stepHistory.addLast(now to stepCount)
         while (stepHistory.size > 200) stepHistory.removeFirst()
         checkAutoLap()
     }
@@ -650,11 +703,12 @@ class TrackingService : Service(), SensorAdapter.Callback {
     /** Auto-lap: when cumulative distance crosses the next autoLapDistanceMeters mark, record a lap. */
     private fun checkAutoLap() {
         val autoDistance = prefs.autoLapDistanceMeters
-        if (autoDistance <= 0.0 || !isRunning) return
-        val target = (lapCount + 1) * autoDistance
+        if (!prefs.autoLapEnabled || autoDistance <= 0.0 || !isRunning) return
         val current = currentDistanceMeters()
-        if (current >= target - 1e-9) {
+        if (nextAutoLapDistanceMeters <= 0.0) nextAutoLapDistanceMeters = autoDistance
+        if (current >= nextAutoLapDistanceMeters - 1e-9) {
             recordAutoLap()
+            nextAutoLapDistanceMeters = (kotlin.math.floor(current / autoDistance) + 1.0) * autoDistance
         }
     }
 
@@ -663,7 +717,7 @@ class TrackingService : Service(), SensorAdapter.Callback {
         val endTimeMs = System.currentTimeMillis()
         val lapNumber = lapCount + 1
         val startMs = lapStartTimestamp
-        val distance = currentDistanceMeters()
+        val distance = (currentDistanceMeters() - lapStartDistance).coerceAtLeast(0.0)
         val durationSec = ((endTimeMs - startMs) / 1000.0)
         val lap = LapEntity(
             runId = runId,
@@ -672,8 +726,8 @@ class TrackingService : Service(), SensorAdapter.Callback {
             endTimestamp = endTimeMs,
             distanceMeters = distance,
             durationSeconds = durationSec.toLong(),
-            avgPace = if (durationSec > 0.0) (distance / durationSec) else 0.0,
-            avgSpeed = if (durationSec > 0.0) (distance / (durationSec * 1000.0)) else 0.0,
+            avgPace = if (distance > 0.0) durationSec / distance else 0.0,
+            avgSpeed = if (durationSec > 0.0) distance / durationSec else 0.0,
             isManual = false
         )
         serviceScope.launch {
@@ -681,7 +735,7 @@ class TrackingService : Service(), SensorAdapter.Callback {
         }
         lapCount = lapNumber
         lapStartTimestamp = endTimeMs
-        lapStartDistance = distance
+        lapStartDistance = currentDistanceMeters()
     }
 
     /** Record a manual lap (mid-run marker) and advance the lap window. */
@@ -689,7 +743,7 @@ class TrackingService : Service(), SensorAdapter.Callback {
         if (!isRunning) return
         val lapNumber = lapCount + 1
         val startMs = lapStartTimestamp
-        val distance = currentDistanceMeters()
+        val distance = (currentDistanceMeters() - lapStartDistance).coerceAtLeast(0.0)
         val durationSec = ((now - startMs) / 1000.0)
         val lap = LapEntity(
             runId = runId,
@@ -698,8 +752,8 @@ class TrackingService : Service(), SensorAdapter.Callback {
             endTimestamp = now,
             distanceMeters = distance,
             durationSeconds = durationSec.toLong(),
-            avgPace = if (durationSec > 0.0) (distance / durationSec) else 0.0,
-            avgSpeed = if (durationSec > 0.0) (distance / (durationSec * 1000.0)) else 0.0,
+            avgPace = if (distance > 0.0) durationSec / distance else 0.0,
+            avgSpeed = if (durationSec > 0.0) distance / durationSec else 0.0,
             isManual = true
         )
         serviceScope.launch {
@@ -707,7 +761,7 @@ class TrackingService : Service(), SensorAdapter.Callback {
         }
         lapCount = lapNumber
         lapStartTimestamp = now
-        lapStartDistance = distance
+        lapStartDistance = currentDistanceMeters()
     }
 
     private fun haversineMeters(lat1: Double, lng1: Double, lat2: Double, lng2: Double): Double {
@@ -782,6 +836,7 @@ class TrackingService : Service(), SensorAdapter.Callback {
         movingSegmentMs = 0
         updateWakeLock(false)
         isPaused = true
+        runStepBase = null // Ignore hardware steps accumulated while tracking is paused.
         stopLocationUpdates()
         stopSensorUpdates()
         publishWidgetStatus(force = true)
@@ -794,7 +849,7 @@ class TrackingService : Service(), SensorAdapter.Callback {
         walkSegmentMs = 0L
         movingSegmentMs = 0L
         segmentStartMs = System.currentTimeMillis()
-        startLocationUpdates(trackingProfile)
+        startLocationUpdates()
         startSensorUpdates()
         publishWidgetStatus(force = true)
     }
@@ -846,7 +901,8 @@ class TrackingService : Service(), SensorAdapter.Callback {
                         runningDurationSeconds = runMs / 1000L,
                         walkingDurationSeconds = walkMs / 1000L,
                         createdAt = now,
-                        modifiedAt = now
+                        modifiedAt = now,
+                        activityType = activityType,
                     )
                     )
                     recordDiagnostics(runId, elapsedMs, distance)
@@ -857,6 +913,23 @@ class TrackingService : Service(), SensorAdapter.Callback {
                                                         val currentRun = database.runDao().getRunById(runId)
                                                         if (currentRun != null && dev.schrammel.personal_running_tracker.domain.PersonalBestTracker.isNewPersonalBest(currentRun, allRuns)) {
                                                             dev.schrammel.personal_running_tracker.domain.PersonalBestTracker.notifyNewPersonalBest(currentRun, getApplicationContext())
+                                                        }
+                                                        if (prefs.milestoneNotificationsEnabled && currentRun != null) {
+                                                            val previousMeters = allRuns.asSequence().filter { it.id != runId }.sumOf { it.distanceMeters }
+                                                            val crossed = dev.schrammel.personal_running_tracker.domain.stats.MilestoneChecker
+                                                                .newlyReached(previousMeters, currentRun.distanceMeters, allRuns.size == 1)
+                                                            crossed.forEachIndexed { index, milestone ->
+                                                                val label = if (milestone == 0.0) "First run completed" else
+                                                                    "${if (milestone >= 1000) "%.1f km".format(milestone / 1000.0) else "${milestone.toInt()} m"} lifetime distance reached"
+                                                                val notification = NotificationCompat.Builder(this@TrackingService, "milestones")
+                                                                    .setSmallIcon(dev.schrammel.personal_running_tracker.R.drawable.ic_runner)
+                                                                    .setContentTitle("Running milestone")
+                                                                    .setContentText(label)
+                                                                    .setAutoCancel(true)
+                                                                    .build()
+                                                                (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager)
+                                                                    .notify(20_000 + (milestone.toInt() / 1000) + index, notification)
+                                                            }
                                                         }
                                     }
                                     database.runStateDao().clear()
@@ -1011,7 +1084,6 @@ class TrackingService : Service(), SensorAdapter.Callback {
                 )
             )
         }
-        recordManualLap(now)
     }
 
     override fun onDestroy() {

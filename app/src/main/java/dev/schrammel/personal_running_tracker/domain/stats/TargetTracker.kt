@@ -9,11 +9,14 @@ class TargetTracker(private val target: dev.schrammel.personal_running_tracker.d
 
     /** Calculate progress as a fraction (0..1) toward the target over the window. */
     fun progress(runs: List<RunRecord>, nowMs: Long): Double {
-        val windowStart = _windowStart(nowMs, target)
-        val relevantRuns = runs.filter { it.startTimestamp in windowStart until nowMs }
+        val windowStart = target.periodStartMs
+        val windowEnd = minOf(target.periodEndMs, nowMs)
+        if (windowEnd <= windowStart) return 0.0
+        val relevantRuns = runs.filter { it.startTimestamp in windowStart until windowEnd &&
+            (target.activityType == null || it.activityType == target.activityType) }
         
         return when (target.kind) {
-            "DISTANCE" -> {
+            "DISTANCE", "RACE" -> {
                 val distance = relevantRuns.sumOf { it.distanceMeters }
                 if (target.targetValue > 0.0) distance / target.targetValue else 0.0
             }
@@ -37,17 +40,4 @@ class TargetTracker(private val target: dev.schrammel.personal_running_tracker.d
         return progress(runs, nowMs) >= 1.0
     }
 
-    /** Window start for the target's period. */
-    private fun _windowStart(nowMs: Long, target: dev.schrammel.personal_running_tracker.data.TargetEntity): Long {
-        val cal = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply { timeInMillis = nowMs }
-        return when (target.periodStartMs) {
-            else -> {
-                cal.set(Calendar.HOUR_OF_DAY, 0)
-                cal.set(Calendar.MINUTE, 0)
-                cal.set(Calendar.SECOND, 0)
-                cal.set(Calendar.MILLISECOND, 0)
-                cal.timeInMillis
-            }
-        }
-    }
 }

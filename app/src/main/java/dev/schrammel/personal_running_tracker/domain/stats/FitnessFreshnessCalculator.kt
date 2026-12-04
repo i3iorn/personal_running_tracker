@@ -39,7 +39,7 @@ object FitnessFreshnessCalculator {
     ): Triple<Long, Long, Long> {
 
         // VDOT threshold pace (seconds per km) — typical "threshold" effort
-        val thresholdPaceSecondsPerKm = 300.0
+        val thresholdPaceSecondsPerKm = 30.0 * gapCoefficient.coerceIn(1.0, 30.0)
 
         // Compute TSS per run using a VDOT-inspired formula
         // TSS ≈ duration_minutes × (threshold_pace / observed_pace)^2

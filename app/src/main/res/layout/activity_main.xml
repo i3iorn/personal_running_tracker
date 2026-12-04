@@ -366,6 +366,61 @@
         android:paddingBottom="8dp" />
 
     <LinearLayout
+        android:id="@+id/mediaRow"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:paddingStart="16dp"
+        android:paddingEnd="16dp"
+        android:paddingTop="8dp"
+        android:paddingBottom="8dp"
+        android:background="@color/rt_surface"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/mediaTrackText"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:maxLines="1"
+            android:ellipsize="end"
+            android:text="Music controls"
+            android:textColor="@color/rt_on_surface_variant"
+            android:textSize="13sp" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/mediaPreviousButton"
+            style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="4dp"
+            android:minWidth="0dp"
+            android:text="Prev"
+            android:contentDescription="Previous track" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/mediaPlayPauseButton"
+            style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="4dp"
+            android:minWidth="0dp"
+            android:text="Play"
+            android:contentDescription="Play or pause music" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/mediaNextButton"
+            style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="4dp"
+            android:minWidth="0dp"
+            android:text="Next"
+            android:contentDescription="Next track" />
+    </LinearLayout>
+
+    <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="horizontal"
@@ -398,6 +453,15 @@
             android:layout_weight="0.7"
             android:layout_marginStart="8dp"
             android:text="Mark" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/lapButton"
+            style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="0.7"
+            android:layout_marginStart="4dp"
+            android:text="Lap" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/discardButton"

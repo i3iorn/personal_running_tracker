@@ -57,7 +57,8 @@ class GoalEngine(private val goal: dev.schrammel.personal_running_tracker.data.G
                 cal.set(Calendar.MILLISECOND, 0)
                 cal.set(Calendar.DAY_OF_WEEK, cal.firstDayOfWeek)
                 val weekStart = cal.timeInMillis
-                val weekEnd = nowMs
+                cal.add(Calendar.DAY_OF_YEAR, 7)
+                val weekEnd = cal.timeInMillis
                 weekStart to weekEnd
             }
             "MONTHLY" -> {
@@ -67,7 +68,8 @@ class GoalEngine(private val goal: dev.schrammel.personal_running_tracker.data.G
                 cal.set(Calendar.SECOND, 0)
                 cal.set(Calendar.MILLISECOND, 0)
                 val monthStart = cal.timeInMillis
-                val monthEnd = nowMs
+                cal.add(Calendar.MONTH, 1)
+                val monthEnd = cal.timeInMillis
                 monthStart to monthEnd
             }
             "YEARLY" -> {
@@ -77,15 +79,15 @@ class GoalEngine(private val goal: dev.schrammel.personal_running_tracker.data.G
                 cal.set(Calendar.SECOND, 0)
                 cal.set(Calendar.MILLISECOND, 0)
                 val yearStart = cal.timeInMillis
-                val yearEnd = nowMs
+                cal.add(Calendar.YEAR, 1)
+                val yearEnd = cal.timeInMillis
                 yearStart to yearEnd
             }
             "RACE" -> {
-                // For race goals, use current time as window
-                nowMs to nowMs
+                goal.startMs to minOf(goal.endMs, nowMs)
             }
             else -> {
-                nowMs to nowMs
+                nowMs to nowMs + 1L
             }
         }
     }

@@ -1,116 +1,114 @@
 package dev.schrammel.personal_running_tracker
 
+import android.app.Application
 import android.os.Bundle
-import android.widget.ArrayAdapter
-import android.widget.ListView
-import android.widget.Toast
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.*
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
-import com.google.android.material.floatingactionbutton.FloatingActionButton
-import dev.schrammel.personal_running_tracker.data.AppDatabase
-import dev.schrammel.personal_running_tracker.data.TargetDao
-import dev.schrammel.personal_running_tracker.data.TargetEntity
+import dev.schrammel.personal_running_tracker.data.*
+import dev.schrammel.personal_running_tracker.domain.stats.TargetTracker
+import dev.schrammel.personal_running_tracker.settings.TrackingPreferences
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class TargetsActivity : AppCompatActivity() {
-
-    private lateinit var targetsListView: ListView
-    private lateinit var targetsFAB: FloatingActionButton
-    private lateinit var targetsAdapter: ArrayAdapter<TargetEntity>
-    private lateinit var db: TargetDao
-
-    private val targetList = mutableListOf<TargetEntity>()
+    private lateinit var list: ListView
+    private lateinit var db: AppDatabase
+    private lateinit var adapter: TargetAdapter
+    private val targets = mutableListOf<TargetEntity>()
+    private val progress = mutableMapOf<Long, Double>()
+    private val kinds = listOf("DISTANCE", "PACE", "DURATION", "RACE")
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_targets)
-
-        targetsListView = findViewById(R.id.targetsListView)
-        targetsFAB = findViewById(R.id.targetsFAB)
-
-        db = AppDatabase.getInstance(applicationContext as android.app.Application).targetDao()
-
-        targetsAdapter = ArrayAdapter(this, android.R.layout.simple_list_item_1, targetList)
-        targetsListView.adapter = targetsAdapter
-
-        targetsFAB.setOnClickListener {
-            showCreateTargetDialog()
+        list = findViewById(R.id.targetsListView)
+        db = AppDatabase.getInstance(applicationContext as Application)
+        adapter = TargetAdapter()
+        list.adapter = adapter
+        findViewById<View>(R.id.targetsFAB).setOnClickListener { editTarget(null) }
+        list.setOnItemClickListener { _, _, position, _ -> editTarget(targets[position]) }
+        list.setOnItemLongClickListener { _, _, position, _ ->
+            val target = targets[position]
+            AlertDialog.Builder(this).setMessage("Delete this target?")
+                .setPositiveButton("Delete") { _, _ -> lifecycleScope.launch { db.targetDao().delete(target.id); reload() } }
+                .setNegativeButton("Cancel", null).show()
+            true
         }
-
-        loadTargets()
+        reload()
     }
 
-    private fun loadTargets() {
-        lifecycleScope.launch {
-            val targets = db.getAll()
-            targetList.clear()
-            targetList.addAll(targets)
-            targetsAdapter.notifyDataSetChanged()
+    private fun reload() = lifecycleScope.launch {
+        val result = withContext(Dispatchers.IO) {
+            val rows = db.targetDao().getAll()
+            val runs = db.runDao().getAllRuns().map { it.toRecord() }
+            val now = System.currentTimeMillis()
+            rows to rows.associate { it.id to TargetTracker(it).progress(runs, now).coerceIn(0.0, 1.0) }
         }
+        targets.clear(); targets.addAll(result.first)
+        progress.clear(); progress.putAll(result.second)
+        adapter.notifyDataSetChanged()
     }
 
-    private fun showCreateTargetDialog() {
-        val inflater = layoutInflater
-        val dialogView = inflater.inflate(R.layout.dialog_target, null)
-
-        val kindSpinner = dialogView.findViewById<android.widget.Spinner>(R.id.kindSpinner)
-        val valueEditText = dialogView.findViewById<android.widget.EditText>(R.id.valueEditText)
-        val startEditText = dialogView.findViewById<android.widget.EditText>(R.id.startEditText)
-        val endEditText = dialogView.findViewById<android.widget.EditText>(R.id.endEditText)
-
-        val kinds = listOf("DISTANCE", "PACE", "DURATION", "RACE")
-        kindSpinner.adapter = android.widget.ArrayAdapter(
-            this, android.R.layout.simple_spinner_dropdown_item, kinds)
-
-        kindSpinner.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
-            override fun onItemSelected(
-                parent: android.widget.AdapterView<*>,
-                view: android.view.View?,
-                position: Int,
-                id: Long
-            ) {
-                val targetValue = when (kinds[position]) {
-                    "DISTANCE" -> 5000.0
-                    "PACE" -> 6.0
-                    "DURATION" -> 1800.0
-                    "RACE" -> 50000.0
-                    else -> 0.0
+    private fun editTarget(existing: TargetEntity?) {
+        val view = layoutInflater.inflate(R.layout.dialog_target, null)
+        val spinner = view.findViewById<Spinner>(R.id.kindSpinner)
+        val value = view.findViewById<EditText>(R.id.valueEditText)
+        val start = view.findViewById<EditText>(R.id.startEditText)
+        val period = view.findViewById<Spinner>(R.id.periodSpinner)
+        val durations = listOf(7L, 30L, 90L, 365L)
+        period.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item,
+            listOf("7 days", "30 days", "90 days", "1 year"))
+        view.findViewById<View>(R.id.startLabel).visibility = View.GONE
+        start.visibility = View.GONE
+        spinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, kinds)
+        val prefs = TrackingPreferences(this)
+        val now = System.currentTimeMillis()
+        if (existing != null) {
+            spinner.setSelection(kinds.indexOf(existing.kind).coerceAtLeast(0))
+            value.setText(existing.targetValue.toString())
+            val days = ((existing.periodEndMs - existing.periodStartMs) / 86_400_000L).coerceAtLeast(1L)
+            period.setSelection(durations.indices.minBy { kotlin.math.abs(durations[it] - days) })
+        } else {
+            spinner.setSelection(kinds.indexOf(prefs.defaultTargetKind).coerceAtLeast(0))
+            value.setText(prefs.defaultTargetValue.toString())
+            period.setSelection(1)
+        }
+        AlertDialog.Builder(this).setTitle(if (existing == null) "Create target" else "Edit target")
+            .setView(view).setPositiveButton("Save") { _, _ ->
+                val targetValue = value.text.toString().toDoubleOrNull()
+                if (targetValue == null || targetValue <= 0) {
+                    Toast.makeText(this, "Enter a positive value", Toast.LENGTH_SHORT).show(); return@setPositiveButton
                 }
-                valueEditText.setText(targetValue.toString())
-            }
-
-            override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
-        }
-
-        AlertDialog.Builder(this)
-            .setTitle("Create Target")
-            .setView(dialogView)
-            .setPositiveButton("Create") { _, _ ->
-                val valueText = valueEditText.text.toString()
-                val value = valueText.toDoubleOrNull() ?: 0.0
-                val startMs = startEditText.text.toString().toLongOrNull() ?: 0L
-                val endMs = endEditText.text.toString().toLongOrNull() ?: 0L
-
-                val target = TargetEntity(
-                    kind = kinds[kindSpinner.selectedItemPosition],
-                    targetValue = value,
-                    periodStartMs = startMs,
-                    periodEndMs = endMs,
-                    activityType = null
-                )
-
-                lifecycleScope.launch {
-                    db.insert(target)
-                    loadTargets()
-                    Toast.makeText(this@TargetsActivity, "Target created", Toast.LENGTH_SHORT).show()
-                }
-            }
-            .setNegativeButton("Cancel", null)
-            .show()
+                val startAt = existing?.periodStartMs?.takeIf { it in 1..now } ?: now
+                val endAt = startAt + durations[period.selectedItemPosition] * 86_400_000L
+                val target = TargetEntity(id = existing?.id ?: 0L, kind = kinds[spinner.selectedItemPosition],
+                    targetValue = targetValue, periodStartMs = startAt, periodEndMs = endAt, activityType = existing?.activityType)
+                lifecycleScope.launch { withContext(Dispatchers.IO) { db.targetDao().upsert(target) }; reload() }
+            }.setNegativeButton("Cancel", null).show()
     }
 
-    fun onNewTargetCreated() {
-        loadTargets()
+    private inner class TargetAdapter : android.widget.BaseAdapter() {
+        override fun getCount() = targets.size
+        override fun getItem(position: Int) = targets[position]
+        override fun getItemId(position: Int) = targets[position].id
+        override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+            val row = (convertView as? LinearLayout) ?: LinearLayout(this@TargetsActivity).apply {
+                orientation = LinearLayout.VERTICAL; setPadding(24, 18, 24, 18)
+                addView(TextView(context).also { it.id = android.R.id.text1; it.textSize = 16f })
+                addView(ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal).also { it.id = android.R.id.progress; it.max = 100 })
+                addView(TextView(context).also { it.id = android.R.id.text2; it.textSize = 13f })
+            }
+            val item = targets[position]; val p = progress[item.id] ?: 0.0
+            row.findViewById<TextView>(android.R.id.text1).text = "${item.kind}: ${"%.1f".format(item.targetValue)}"
+            row.findViewById<ProgressBar>(android.R.id.progress).progress = (p * 100).toInt()
+            row.findViewById<TextView>(android.R.id.text2).text = "${(p * 100).toInt()}% complete • tap to edit, hold to delete"
+            return row
+        }
     }
 }
