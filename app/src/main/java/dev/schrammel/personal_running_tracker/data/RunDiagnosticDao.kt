@@ -2,12 +2,13 @@ package dev.schrammel.personal_running_tracker.data
 
 import androidx.room.Dao
 import androidx.room.Insert
+import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface RunDiagnosticDao {
-    @Insert
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertDiagnostic(diagnostic: RunDiagnostic): Long
 
     @Query("SELECT * FROM run_diagnostics WHERE runId = :runId")

@@ -9,6 +9,9 @@ interface SplitDao {
     @Insert
     suspend fun insertSplits(splits: List<SplitEntity>)
 
+    @Query("DELETE FROM run_splits WHERE runId = :runId")
+    suspend fun deleteSplitsForRun(runId: Long)
+
     @Query("SELECT * FROM run_splits WHERE runId = :runId ORDER BY splitNumber ASC")
     suspend fun getSplitsForRun(runId: Long): List<SplitEntity>
 }

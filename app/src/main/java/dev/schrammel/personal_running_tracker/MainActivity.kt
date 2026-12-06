@@ -961,20 +961,34 @@ class MainActivity : AppLockActivity() {
     }
 
     private fun actuallyFinishRun() {
+        val finishedAt = System.currentTimeMillis()
         startService(Intent(this, TrackingService::class.java).apply {
             action = TrackingService.ACTION_FINISH_RUN
         })
         binding.statusText.text = "Run finished"
         lifecycleScope.launch {
-            // The service writes the run + diagnostics asynchronously; retry briefly.
+            // The service writes the run asynchronously; poll briefly. Prefer the
+            // bound service but fall back to the history stream so the summary still
+            // appears when the activity is not bound to the service.
             var summary: dev.schrammel.personal_running_tracker.data.RunEntity? = null
             var diag: dev.schrammel.personal_running_tracker.data.RunDiagnostic? = null
-            repeat(15) {
+            var attempts = 0
+            while (summary == null && attempts < 15) {
+                attempts++
                 kotlinx.coroutines.delay(500)
-                val svc = trackingService ?: return@repeat
-                summary = svc.fetchLastRunSummary()
-                diag = svc.fetchLastRunDiagnostic()
-                if (summary != null) return@launch
+                val svc = trackingService
+                if (svc != null) {
+                    summary = svc.fetchLastRunSummary()
+                    diag = svc.fetchLastRunDiagnostic()
+                }
+                if (summary == null) {
+                    val latest = repository.allRuns.value.firstOrNull()
+                    if (latest != null && latest.createdAt >= finishedAt) {
+                        val db = AppDatabase.getInstance(applicationContext as Application)
+                        summary = db.runDao().getRunById(latest.id)
+                        diag = summary?.let { db.runDiagnosticDao().getDiagnosticByRunId(it.id) }
+                    }
+                }
             }
             summary?.let { showRunSummary(it, diag) }
         }

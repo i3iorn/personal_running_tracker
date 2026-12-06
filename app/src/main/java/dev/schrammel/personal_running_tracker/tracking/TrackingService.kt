@@ -54,6 +54,14 @@ class TrackingService : Service(), SensorAdapter.Callback {
 
     private val serviceScope = CoroutineScope(Dispatchers.Default + SupervisorJob())
 
+    /**
+     * Finishing a run calls [stopSelf], which can destroy the service (and cancel
+     * [serviceScope]) before the asynchronous write completes. Finalization work
+     * therefore runs on a scope that outlives the service instance so a recorded
+     * run is never lost just because the activity is not bound during finish.
+     */
+    private val finalizationScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+
     private lateinit var locationManager: LocationManager
     private lateinit var database: AppDatabase
     private lateinit var prefs: TrackingPreferences
@@ -900,11 +908,15 @@ class TrackingService : Service(), SensorAdapter.Callback {
         stopLocationUpdates()
         stopSensorUpdates()
         val distance = currentDistanceMeters()
-        val weatherCoordinates = if (prefs.weatherEnabled && activityType == "OUTDOOR_RUN") {
+        val finishedRunId = runId
+        val finishedActivityType = activityType
+        val finishedTrackingProfile = trackingProfile
+        val finishedStepCount = stepCount
+        val weatherCoordinates = if (prefs.weatherEnabled && finishedActivityType == "OUTDOOR_RUN") {
             lastLat?.let { lat -> lastLng?.let { lng -> lat to lng } }
         } else null
-        if (runId > 0L) {
-            serviceScope.launch {
+        if (finishedRunId > 0L) {
+            finalizationScope.launch {
                 startWeatherJob?.join()
                 val startWeather = startWeatherSummary
                 val endWeather = weatherCoordinates?.let { (lat, lng) ->
@@ -912,14 +924,15 @@ class TrackingService : Service(), SensorAdapter.Callback {
                 }
                 // Flush queued fixes first: elevation, splits and PR cache read from the DB
                 flushPendingGps()
-                val gpsRows = database.gpsDao().getGpsForRun(runId)
+                val gpsRows = database.gpsDao().getGpsForRun(finishedRunId)
                 val (gain, loss) = dev.schrammel.personal_running_tracker.domain.elevation.ElevationCalculator
                     .totals(gpsRows.map { it.altitudeMeters })
-                // Single transaction: run + diagnostics + splits commit or roll back together
-                database.withTransaction {
-                    database.runDao().insertRun(
+                // Persist the run on its own before anything else. Derived data
+                // (diagnostics, splits, records, notifications) must never be able
+                // to roll back a successfully recorded run.
+                database.runDao().insertRun(
                     RunEntity(
-                        id = runId,
+                        id = finishedRunId,
                         startTimestamp = now - elapsedMs,
                         endTimestamp = now,
                         elapsedDurationSeconds = elapsedMs / 1000L,
@@ -931,8 +944,8 @@ class TrackingService : Service(), SensorAdapter.Callback {
                         averageSpeedMetersPerSecond = if (distance > 0.0) distance / (elapsedMs.toDouble() / 1000.0) else 0.0,
                         elevationGainMeters = gain,
                         elevationLossMeters = loss,
-                        stepCount = stepCount,
-                        trackingProfile = trackingProfile,
+                        stepCount = finishedStepCount,
+                        trackingProfile = finishedTrackingProfile,
                         trackingAlgorithmVersion = "1.0.0",
                         userAdjusted = false,
                         notes = "",
@@ -940,39 +953,47 @@ class TrackingService : Service(), SensorAdapter.Callback {
                         walkingDurationSeconds = walkMs / 1000L,
                         createdAt = now,
                         modifiedAt = now,
-                        activityType = activityType,
+                        activityType = finishedActivityType,
                         startWeatherSummary = startWeather,
                         endWeatherSummary = endWeather,
                     )
-                    )
-                    recordDiagnostics(runId, elapsedMs, distance)
-                    computeAndStoreSplits(runId)
-                    updatePersonalRecordCache(runId)
-                                        // Check for new personal best
-                                                        val allRuns = database.runDao().getAllRuns()
-                                                        val currentRun = database.runDao().getRunById(runId)
-                                                        if (currentRun != null && dev.schrammel.personal_running_tracker.domain.PersonalBestTracker.isNewPersonalBest(currentRun, allRuns)) {
-                                                            dev.schrammel.personal_running_tracker.domain.PersonalBestTracker.notifyNewPersonalBest(currentRun, getApplicationContext())
-                                                        }
-                                                        if (prefs.milestoneNotificationsEnabled && currentRun != null) {
-                                                            val previousMeters = allRuns.asSequence().filter { it.id != runId }.sumOf { it.distanceMeters }
-                                                            val crossed = dev.schrammel.personal_running_tracker.domain.stats.MilestoneChecker
-                                                                .newlyReached(previousMeters, currentRun.distanceMeters, allRuns.size == 1)
-                                                            crossed.forEachIndexed { index, milestone ->
-                                                                val label = if (milestone == 0.0) "First run completed" else
-                                                                    "${if (milestone >= 1000) "%.1f km".format(milestone / 1000.0) else "${milestone.toInt()} m"} lifetime distance reached"
-                                                                val notification = NotificationCompat.Builder(this@TrackingService, "milestones")
-                                                                    .setSmallIcon(dev.schrammel.personal_running_tracker.R.drawable.ic_runner)
-                                                                    .setContentTitle("Running milestone")
-                                                                    .setContentText(label)
-                                                                    .setAutoCancel(true)
-                                                                    .build()
-                                                                (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager)
-                                                                    .notify(20_000 + (milestone.toInt() / 1000) + index, notification)
-                                                            }
-                                                        }
-                                    }
-                                    database.runStateDao().clear()
+                )
+                runCatching {
+                    database.withTransaction {
+                        recordDiagnostics(finishedRunId, elapsedMs, distance)
+                        computeAndStoreSplits(finishedRunId)
+                        updatePersonalRecordCache(finishedRunId)
+                        val allRuns = database.runDao().getAllRuns()
+                        val currentRun = database.runDao().getRunById(finishedRunId)
+                        if (currentRun != null &&
+                            dev.schrammel.personal_running_tracker.domain.PersonalBestTracker
+                                .isNewPersonalBest(currentRun, allRuns)
+                        ) {
+                            dev.schrammel.personal_running_tracker.domain.PersonalBestTracker
+                                .notifyNewPersonalBest(currentRun, applicationContext)
+                        }
+                        if (prefs.milestoneNotificationsEnabled && currentRun != null) {
+                            val previousMeters = allRuns.asSequence()
+                                .filter { it.id != finishedRunId }
+                                .sumOf { it.distanceMeters }
+                            val crossed = dev.schrammel.personal_running_tracker.domain.stats.MilestoneChecker
+                                .newlyReached(previousMeters, currentRun.distanceMeters, allRuns.size == 1)
+                            crossed.forEachIndexed { index, milestone ->
+                                val label = if (milestone == 0.0) "First run completed" else
+                                    "${if (milestone >= 1000) "%.1f km".format(milestone / 1000.0) else "${milestone.toInt()} m"} lifetime distance reached"
+                                val notification = NotificationCompat.Builder(this@TrackingService, "milestones")
+                                    .setSmallIcon(dev.schrammel.personal_running_tracker.R.drawable.ic_runner)
+                                    .setContentTitle("Running milestone")
+                                    .setContentText(label)
+                                    .setAutoCancel(true)
+                                    .build()
+                                (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager)
+                                    .notify(20_000 + (milestone.toInt() / 1000) + index, notification)
+                            }
+                        }
+                    }
+                }
+                runCatching { database.runStateDao().clear() }
             }
         }
         lastFinishedRunId = runId
@@ -1015,6 +1036,7 @@ class TrackingService : Service(), SensorAdapter.Callback {
             GpsPoint(it.latitude, it.longitude, it.altitudeMeters, it.timestamp)
         }
         val splits = SplitCalculator.computeSplits(points, prefs.splitLengthMeters)
+        database.splitDao().deleteSplitsForRun(runId)
         if (splits.isNotEmpty()) {
             database.splitDao().insertSplits(splits.map {
                 SplitEntity(
@@ -1078,11 +1100,13 @@ class TrackingService : Service(), SensorAdapter.Callback {
         stopLocationUpdates()
         stopSensorUpdates()
         updateWakeLock(false)
-        serviceScope.launch {
-            val photos = database.runPhotoDao().getPhotosForRun(discardedRunId)
-            database.runPhotoDao().deleteForRun(discardedRunId)
-            photos.forEach { java.io.File(it.filePath).delete() }
-            database.runStateDao().clear()
+        finalizationScope.launch {
+            runCatching {
+                val photos = database.runPhotoDao().getPhotosForRun(discardedRunId)
+                database.runPhotoDao().deleteForRun(discardedRunId)
+                photos.forEach { java.io.File(it.filePath).delete() }
+                database.runStateDao().clear()
+            }
         }
         stopForeground(0)
         stopSelf()

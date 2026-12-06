@@ -2,13 +2,15 @@ package dev.schrammel.personal_running_tracker.data
 
 import androidx.room.Dao
 import androidx.room.Insert
+import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Update
 import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface RunDao {
-    @Insert
+    /** REPLACE keeps finish idempotent if a recovered run is finished twice. */
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertRun(run: RunEntity): Long
 
     @Update
