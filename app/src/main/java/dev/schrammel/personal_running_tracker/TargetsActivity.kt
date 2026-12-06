@@ -28,6 +28,8 @@ class TargetsActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_targets)
         list = findViewById(R.id.targetsListView)
+        findViewById<View>(R.id.backButton).setOnClickListener { finish() }
+        list.emptyView = findViewById(R.id.targetsEmptyView)
         db = AppDatabase.getInstance(applicationContext as Application)
         adapter = TargetAdapter()
         list.adapter = adapter

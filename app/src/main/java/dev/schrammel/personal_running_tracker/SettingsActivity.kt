@@ -45,6 +45,7 @@ class SettingsActivity : AppLockActivity() {
         container = findViewById(R.id.settingsContainer)
         scrollView = findViewById(R.id.settingsScroll)
         buildAll()
+        findViewById<android.view.View>(R.id.backButton).setOnClickListener { finish() }
         findViewById<EditText>(R.id.settingsSearch).addTextChangedListener(
             object : android.text.TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit

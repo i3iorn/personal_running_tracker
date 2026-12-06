@@ -33,6 +33,7 @@ class StatisticsActivity : AppLockActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_statistics)
+        findViewById<android.view.View>(R.id.backButton).setOnClickListener { finish() }
         overview = findViewById(R.id.statsOverview)
         comparisonText = findViewById(R.id.statsComparison)
         prText = findViewById(R.id.prText)

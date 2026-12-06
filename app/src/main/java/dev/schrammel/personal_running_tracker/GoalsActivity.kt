@@ -28,6 +28,8 @@ class GoalsActivity : AppCompatActivity() {
         setContentView(R.layout.activity_goals)
         db = AppDatabase.getInstance(applicationContext as Application)
         val list = findViewById<ListView>(R.id.goalsListView)
+        findViewById<View>(R.id.backButton).setOnClickListener { finish() }
+        list.emptyView = findViewById(R.id.goalsEmptyView)
         adapter = GoalAdapter(); list.adapter = adapter
         findViewById<View>(R.id.goalsFAB).setOnClickListener { editGoal(null) }
         list.setOnItemClickListener { _, _, pos, _ -> editGoal(goals[pos]) }

@@ -143,20 +143,13 @@ class MainActivity : AppLockActivity() {
         val prefs = TrackingPreferences(this@MainActivity)
         binding.root.keepScreenOn = running && prefs.screenOnEnabled
         binding.startButton.visibility = if (running) View.GONE else View.VISIBLE
-        binding.pauseButton.visibility = if (running) View.VISIBLE else View.GONE
+        binding.runPrimaryRow.visibility = if (running) View.VISIBLE else View.GONE
+        binding.runSecondaryRow.visibility = if (running) View.VISIBLE else View.GONE
         binding.pauseButton.text = if (paused) "Resume" else "Pause"
         binding.markButton.visibility = if (running && !paused) View.VISIBLE else View.GONE
         binding.lapButton.visibility = if (running && !paused) View.VISIBLE else View.GONE
-        binding.discardButton.visibility = if (running) View.VISIBLE else View.GONE
-        binding.finishButton.visibility = if (running) View.VISIBLE else View.GONE
         // Config surfaces are idle-only (declutter while running)
-        val configVisible = if (running) View.GONE else View.VISIBLE
-        binding.profileRow.visibility = configVisible
-        binding.dataRow.visibility = configVisible
-        binding.exportButton.visibility = configVisible
-        binding.profileText.visibility = configVisible
-        binding.statsButton.visibility = configVisible
-        binding.routesRow.visibility = configVisible
+        binding.configPanel.visibility = if (running) View.GONE else View.VISIBLE
         binding.safetyContactsButton.visibility = if (running) View.GONE else View.VISIBLE
         binding.shareLocationButton.visibility = if (running) View.VISIBLE else View.GONE
         binding.capturePhotoButton.visibility =
@@ -313,6 +306,9 @@ class MainActivity : AppLockActivity() {
             binding.statusText.text = "Marker recorded"
         }
         binding.profileButton.setOnClickListener { cycleTrackingProfile() }
+        binding.settingsButton.setOnClickListener {
+            startActivity(android.content.Intent(this, SettingsActivity::class.java))
+        }
         binding.activityTypeButton.setOnClickListener { showActivityTypeDialog() }
         binding.statsButton.setOnClickListener {
             startActivity(android.content.Intent(this, StatisticsActivity::class.java))
