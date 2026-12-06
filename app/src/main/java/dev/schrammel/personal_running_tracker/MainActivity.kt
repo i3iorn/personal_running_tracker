@@ -157,6 +157,14 @@ class MainActivity : AppLockActivity() {
         updateMediaVisibility()
     }
 
+    /** Collapsible idle tools section; collapsed by default to keep the run list visible. */
+    private fun setConfigExpanded(expanded: Boolean) {
+        binding.configContent.visibility = if (expanded) View.VISIBLE else View.GONE
+        binding.configChevron.text = if (expanded) "▼" else "▶"
+        binding.configHeader.contentDescription =
+            "Setup and tools, ${if (expanded) "expanded" else "collapsed"}"
+    }
+
     /** Mirrors the active media session into the optional run-screen transport row. */
     private fun renderMediaState(state: MediaPlaybackState) {
         mediaState = state
@@ -280,6 +288,10 @@ class MainActivity : AppLockActivity() {
         super.onCreate(savedInstanceState)
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        binding.configHeader.setOnClickListener {
+            setConfigExpanded(binding.configContent.visibility != View.VISIBLE)
+        }
+        setConfigExpanded(savedInstanceState?.getBoolean("config_expanded") ?: false)
         pendingPhotoPath = savedInstanceState?.getString("pending_photo_path")
         pendingPhotoRunId = savedInstanceState?.getLong("pending_photo_run_id") ?: 0L
 
@@ -414,6 +426,7 @@ class MainActivity : AppLockActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putString("pending_photo_path", pendingPhotoPath)
         outState.putLong("pending_photo_run_id", pendingPhotoRunId)
+        outState.putBoolean("config_expanded", binding.configContent.visibility == View.VISIBLE)
         super.onSaveInstanceState(outState)
     }
 

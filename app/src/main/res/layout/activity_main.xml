@@ -176,7 +176,8 @@
     </com.google.android.material.card.MaterialCardView>
 
     <!-- Idle-only configuration. Button grid rows are weighted so nothing is clipped
-         on narrow screens; the whole panel is hidden while a run is active. -->
+         on narrow screens; the whole panel is hidden while a run is active. The
+         content is collapsed by default so the recent-runs list always keeps height. -->
     <LinearLayout
         android:id="@+id/configPanel"
         android:layout_width="match_parent"
@@ -184,7 +185,44 @@
         android:orientation="vertical"
         android:paddingStart="20dp"
         android:paddingEnd="20dp"
-        android:paddingTop="8dp">
+        android:paddingTop="4dp">
+
+        <LinearLayout
+            android:id="@+id/configHeader"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:minHeight="44dp"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:background="?attr/selectableItemBackground"
+            android:clickable="true"
+            android:focusable="true"
+            android:contentDescription="Setup and tools, collapsed">
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="Setup &amp; tools"
+                android:textColor="@color/rt_primary"
+                android:textSize="14sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/configChevron"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="▶"
+                android:textColor="@color/rt_on_surface_variant"
+                android:textSize="14sp" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/configContent"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:visibility="gone">
 
         <LinearLayout
             android:id="@+id/profileRow"
@@ -386,9 +424,11 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:paddingTop="6dp"
+            android:paddingBottom="4dp"
             android:text="No route selected"
             android:textColor="@color/rt_on_surface_variant"
             android:textSize="13sp" />
+        </LinearLayout>
     </LinearLayout>
 
     <LinearLayout
