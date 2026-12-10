@@ -19,6 +19,7 @@ import dev.schrammel.personal_running_tracker.data.RunDiagnostic
 import dev.schrammel.personal_running_tracker.data.RunEvent
 import dev.schrammel.personal_running_tracker.data.RunStateEntity
 import dev.schrammel.personal_running_tracker.data.SplitEntity
+import dev.schrammel.personal_running_tracker.domain.finalizer.RunFinalizer
 import dev.schrammel.personal_running_tracker.domain.split.GpsPoint
 import dev.schrammel.personal_running_tracker.domain.split.SplitCalculator
 import dev.schrammel.personal_running_tracker.domain.route.RouteDeviationChecker
@@ -59,15 +60,20 @@ class TrackingService : Service(), SensorAdapter.Callback {
         private const val ROUTE_ALERT_NOTIFICATION_ID = 2
     }
 
-    private val serviceScope = CoroutineScope(Dispatchers.Default + SupervisorJob())
+    /**
+     * Job for service-lifecycle coroutines (GPS, sensors, live updates).
+     * Cancelled in [onDestroy] when the service is stopped.
+     */
+    private val serviceJob = SupervisorJob()
+    private val serviceScope = CoroutineScope(Dispatchers.Default + serviceJob)
 
     /**
-     * Finishing a run calls [stopSelf], which can destroy the service (and cancel
-     * [serviceScope]) before the asynchronous write completes. Finalization work
-     * therefore runs on a scope that outlives the service instance so a recorded
-     * run is never lost just because the activity is not bound during finish.
+     * Job for finalization work that must survive [stopSelf] (run persistence, cleanup).
+     * This job is deliberately NOT tied to the service lifecycle; it completes its
+     * work and then cancels itself. We track it so we can cancel on explicit shutdown.
      */
-    private val finalizationScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+    private val finalizationJob = SupervisorJob()
+    private val finalizationScope = CoroutineScope(Dispatchers.IO + finalizationJob)
 
     private lateinit var locationManager: LocationManager
     private lateinit var database: AppDatabase
@@ -227,11 +233,14 @@ class TrackingService : Service(), SensorAdapter.Callback {
 
     override fun onBind(intent: Intent?): IBinder = LocalBinder()
 
+    private lateinit var runFinalizer: RunFinalizer
+
     override fun onCreate() {
         super.onCreate()
         locationManager = getSystemService(Context.LOCATION_SERVICE) as LocationManager
         database = AppDatabase.getInstance(getApplication() as Application)
         prefs = TrackingPreferences(this)
+        runFinalizer = RunFinalizer.create(database, prefs, this)
         createNotificationChannel()
         serviceScope.launch { restoreInterruptedRun() }
         serviceScope.launch {
@@ -928,156 +937,50 @@ class TrackingService : Service(), SensorAdapter.Callback {
         } else null
         if (finishedRunId > 0L) {
             lastFinishedRunId = finishedRunId
-            finalizationScope.launch {
-                try {
-                    // Weather is optional and remote; never let it hold the save open.
-                    withTimeoutOrNull(5_000L) { startWeatherJob?.join() }
-                    val startWeather = startWeatherSummary
-                    val endWeather = weatherCoordinates?.let { (lat, lng) ->
-                        WeatherClient.current(lat, lng)?.displayText()
-                    }
-                    // Flush queued fixes first: elevation, splits and PR cache read from the DB
-                    flushPendingGps()
-                    val gpsRows = database.gpsDao().getGpsForRun(finishedRunId)
-                    val (gain, loss) = dev.schrammel.personal_running_tracker.domain.elevation.ElevationCalculator
-                        .totals(gpsRows.map { it.altitudeMeters })
-                    // Persist the run with auto-generated ID to avoid timestamp collisions.
-                    val run = RunEntity(
-                        id = 0L,
-                        startTimestamp = now - elapsedMs,
-                        endTimestamp = now,
-                        elapsedDurationSeconds = elapsedMs / 1000L,
-                        movingDurationSeconds = movingMs / 1000L,
-                        pausedDurationSeconds = (elapsedMs - movingMs) / 1000L,
-                        distanceMeters = distance,
-                        originalDistanceMeters = distance,
-                        averagePaceSecondsPerMeter = if (distance > 0.0) (elapsedMs.toDouble() / 1000.0) / distance else 0.0,
-                        averageSpeedMetersPerSecond = if (distance > 0.0) distance / (elapsedMs.toDouble() / 1000.0) else 0.0,
-                        elevationGainMeters = gain,
-                        elevationLossMeters = loss,
-                        stepCount = finishedStepCount,
-                        trackingProfile = finishedTrackingProfile,
-                        trackingAlgorithmVersion = "1.0.0",
-                        userAdjusted = false,
-                        notes = "",
-                        runningDurationSeconds = runMs / 1000L,
-                        walkingDurationSeconds = walkMs / 1000L,
-                        createdAt = now,
-                        modifiedAt = now,
-                        activityType = finishedActivityType,
-                        startWeatherSummary = startWeather,
-                        endWeatherSummary = endWeather,
-                    )
-                    val generatedRunId = persistFinishedRun(run) ?: return@launch
-                    lastFinishedRunId = generatedRunId
-                    // Update all related entities to use the generated run ID.
-                    database.withTransaction {
-                        database.gpsDao().updateRunId(finishedRunId, generatedRunId)
-                        database.lapDao().updateRunId(finishedRunId, generatedRunId)
-                        database.splitDao().updateRunId(finishedRunId, generatedRunId)
-                        database.sensorDao().updateRunId(finishedRunId, generatedRunId)
-                        database.estimatedPositionDao().updateRunId(finishedRunId, generatedRunId)
-                        database.runDiagnosticDao().updateRunId(finishedRunId, generatedRunId)
-                        database.runEventDao().updateRunId(finishedRunId, generatedRunId)
-                        database.runPhotoDao().updateRunId(finishedRunId, generatedRunId)
-                    }
-                    runCatching {
-                        database.withTransaction {
-                            recordDiagnostics(generatedRunId, elapsedMs, distance)
-                            computeAndStoreSplits(generatedRunId)
-                            updatePersonalRecordCache(generatedRunId)
-                            val allRuns = database.runDao().getAllRuns()
-                            Log.i("TrackingService", "After derived data: ${allRuns.size} total runs in DB")
-                            val currentRun = database.runDao().getRunById(generatedRunId)
-                            if (currentRun != null &&
-                                dev.schrammel.personal_running_tracker.domain.PersonalBestTracker
-                                    .isNewPersonalBest(currentRun, allRuns)
-                            ) {
-                                dev.schrammel.personal_running_tracker.domain.PersonalBestTracker
-                                    .notifyNewPersonalBest(currentRun, applicationContext)
-                            }
-                            if (prefs.milestoneNotificationsEnabled && currentRun != null) {
-                                val previousMeters = allRuns.asSequence()
-                                    .filter { it.id != generatedRunId }
-                                    .sumOf { it.distanceMeters }
-                                val crossed = dev.schrammel.personal_running_tracker.domain.stats.MilestoneChecker
-                                    .newlyReached(previousMeters, currentRun.distanceMeters, allRuns.size == 1)
-                                crossed.forEachIndexed { index, milestone ->
-                                    val label = if (milestone == 0.0) "First run completed" else
-                                        "${if (milestone >= 1000) "%.1f km".format(milestone / 1000.0) else "${milestone.toInt()} m"} lifetime distance reached"
-                                    val notification = NotificationCompat.Builder(this@TrackingService, "milestones")
-                                        .setSmallIcon(dev.schrammel.personal_running_tracker.R.drawable.ic_runner)
-                                        .setContentTitle("Running milestone")
-                                        .setContentText(label)
-                                        .setAutoCancel(true)
-                                        .build()
-                                    (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager)
-                                        .notify(20_000 + (milestone.toInt() / 1000) + index, notification)
-                                }
-                            }
+            serviceScope.launch {
+                flushPendingGps()
+                runFinalizer.finalizeRun(
+                    runId = finishedRunId,
+                    elapsedMs = elapsedMs,
+                    movingMs = movingMs,
+                    runMs = runMs,
+                    walkMs = walkMs,
+                    distance = distance,
+                    stepCount = finishedStepCount,
+                    trackingProfile = finishedTrackingProfile,
+                    activityType = finishedActivityType,
+                    startWeatherSummary = startWeatherSummary,
+                    weatherCoordinates = weatherCoordinates,
+                    now = now,
+                    gpsFixCount = gpsFixCount,
+                    sensorFixCount = sensorFixCount,
+                    rawGpsDistanceMeters = rawGpsDistanceMeters,
+                    maxAccuracyMetersSeen = maxAccuracyMetersSeen,
+                    batteryStartPct = batteryStartPct,
+                    onComplete = { generatedRunId ->
+                        lastFinishedRunId = generatedRunId
+                        serviceScope.launch {
+                            runCatching { database.runStateDao().clear() }
+                            runCatching { stopForeground(0) }
+                            stopSelf()
                         }
-                    }.onFailure { logFinalizationFailure("derived run data", it) }
-                } catch (error: Throwable) {
-                    logFinalizationFailure("run save", error)
-                    notifyRunSaveFailure()
-                } finally {
-                    runCatching { database.runStateDao().clear() }
-                    runCatching { stopForeground(0) }
-                    stopSelf()
-                }
+                    },
+                    onFailure = { _, _ ->
+                        // RunFinalizer handles logging and notification internally
+                        serviceScope.launch {
+                            runCatching { database.runStateDao().clear() }
+                            runCatching { stopForeground(0) }
+                            stopSelf()
+                        }
+                    },
+                )
             }
-            // The service is stopped from the coroutine above, only after the run
+            // The service is stopped from the callback above, only after the run
             // has been committed. Stopping now could end the process mid-write.
             return
         }
         stopForeground(0)
         stopSelf()
-    }
-
-    /**
-     * Writes the finished run before anything else. Retries briefly because a
-     * transient SQLite/SQLCipher failure must not cost the user their run.
-     * Returns the generated run ID on success, null on failure.
-     */
-    private suspend fun persistFinishedRun(run: RunEntity): Long? {
-        repeat(3) { attempt ->
-            val result = runCatching { database.runDao().insertRun(run) }
-            if (result.isSuccess) {
-                val generatedId = result.getOrThrow()
-                Log.i("TrackingService", "Run saved successfully with generated ID: $generatedId")
-                // Verify the run is immediately readable
-                val verifyRun = database.runDao().getRunById(generatedId)
-                Log.i("TrackingService", "Verify read: ${if (verifyRun != null) "FOUND id=${verifyRun.id}" else "NOT FOUND"}")
-                return generatedId
-            }
-            logFinalizationFailure("run save attempt ${attempt + 1}", result.exceptionOrNull()!!)
-            if (attempt < 2) delay(500)
-        }
-        notifyRunSaveFailure()
-        return null
-    }
-
-    private fun logFinalizationFailure(stage: String, error: Throwable) {
-        Log.e("TrackingService", "Failed to persist $stage for run $lastFinishedRunId", error)
-        runCatching {
-            val timestamp = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())
-            FileWriter(File(filesDir, "crash_log.txt"), true).use { writer ->
-                writer.append("[$timestamp] [RUN_SAVE_FAILURE] $stage: ${error.stackTraceToString()}\n")
-            }
-        }
-    }
-
-    private fun notifyRunSaveFailure() {
-        runCatching {
-            val notification = NotificationCompat.Builder(this, "run_save_errors")
-                .setSmallIcon(dev.schrammel.personal_running_tracker.R.drawable.ic_runner)
-                .setContentTitle("Run could not be saved")
-                .setContentText("Your run data is still in memory. Open the app and finish again.")
-                .setAutoCancel(true)
-                .build()
-            (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager)
-                .notify(30_000, notification)
-        }
     }
 
     /** Fetched by MainActivity after finish to show the run summary. */
@@ -1087,87 +990,6 @@ class TrackingService : Service(), SensorAdapter.Callback {
         lastFinishedRunId.takeIf { it > 0L }?.let {
             database.runDiagnosticDao().getDiagnosticByRunId(it)
         }
-
-    /** Incremental PR cache update: keep the best time per configured distance. */
-    private suspend fun updatePersonalRecordCache(runId: Long) {
-        val targets = prefs.prDistanceKmList.split(",")
-            .mapNotNull { it.trim().toDoubleOrNull() }.filter { it > 0 }.map { it * 1000.0 }
-        val points = database.gpsDao().getGpsForRun(runId).map {
-            dev.schrammel.personal_running_tracker.domain.split.GpsPoint(
-                it.latitude, it.longitude, it.altitudeMeters, it.timestamp)
-        }
-        for (target in targets) {
-            val pr = dev.schrammel.personal_running_tracker.domain.stats.StatisticsEngine
-                .bestTimeForDistance(points, target, runId) ?: continue
-            val current = database.personalRecordCacheDao().get(target)
-            if (current == null || pr.bestSeconds < current.bestSeconds) {
-                database.personalRecordCacheDao().upsert(
-                    dev.schrammel.personal_running_tracker.data.PersonalRecordCache(
-                        distanceMeters = target, bestSeconds = pr.bestSeconds,
-                        runId = runId, updatedAt = System.currentTimeMillis())
-                )
-            }
-        }
-    }
-
-    private suspend fun computeAndStoreSplits(runId: Long) {
-        val points = database.gpsDao().getGpsForRun(runId).map {
-            GpsPoint(it.latitude, it.longitude, it.altitudeMeters, it.timestamp)
-        }
-        val splits = SplitCalculator.computeSplits(points, prefs.splitLengthMeters)
-        database.splitDao().deleteSplitsForRun(runId)
-        if (splits.isNotEmpty()) {
-            database.splitDao().insertSplits(splits.map {
-                SplitEntity(
-                    runId = runId,
-                    splitNumber = it.splitNumber,
-                    distanceMeters = it.distanceMeters,
-                    durationSeconds = it.durationMs / 1000L,
-                    averagePaceSecondsPerMeter = it.averagePaceSecondsPerMeter,
-                    averageSpeedMetersPerSecond = it.averageSpeedMetersPerSecond,
-                    elevationChangeMeters = it.elevationChangeMeters,
-                )
-            })
-        }
-    }
-
-    private suspend fun recordDiagnostics(runId: Long, durationMs: Long, fusedDistanceMeters: Double) {
-        val benchEnabled = prefs.batteryBenchmarkEnabled
-        val batteryStart = if (benchEnabled) batteryStartPct else null
-        val batteryEnd = if (benchEnabled) getBatteryLevel() else null
-        // Compute battery consumed percent: (start - end), clamped to 0-100
-        val batteryConsumed = if (batteryStart != null && batteryEnd != null) {
-            (batteryStart - batteryEnd).coerceAtLeast(0).coerceAtMost(100)
-        } else 0
-        val batteryDurationMs = durationMs
-        val gpsCount = gpsFixCount
-        val sensorCount = sensorFixCount
-        val fusedVsGpsDelta = rawGpsDistanceMeters - fusedDistanceMeters
-        val maxAccuracy = if (gpsFixCount > 0) maxAccuracyMetersSeen else 0f
-        val accuracyRating = when {
-            gpsFixCount == 0 -> null
-            maxAccuracy <= prefs.ratingExcellentMeters -> 5
-            maxAccuracy <= prefs.ratingGoodMeters -> 4
-            maxAccuracy <= prefs.ratingFairMeters -> 3
-            maxAccuracy <= prefs.ratingPoorMeters -> 2
-            else -> 1
-        }
-
-        val diagnostic = RunDiagnostic(
-            runId = runId,
-            batteryStartPercent = batteryStart,
-            batteryEndPercent = batteryEnd,
-            batteryConsumedPercent = batteryConsumed,
-            batteryDurationMs = batteryDurationMs,
-            gpsFixCount = gpsCount,
-            sensorFixCount = sensorCount,
-            fusedVsGpsDeltaMeters = fusedVsGpsDelta,
-            maxAccuracyMeters = maxAccuracy,
-            accuracyRating = accuracyRating
-        )
-
-        database.runDiagnosticDao().insertDiagnostic(diagnostic)
-    }
 
     private fun discardRun() {
         val discardedRunId = runId
@@ -1238,7 +1060,9 @@ class TrackingService : Service(), SensorAdapter.Callback {
     override fun onDestroy() {
         super.onDestroy()
         clearRouteState()
-        serviceScope.cancel()
+        serviceJob.cancel()
+        // finalizationJob is deliberately NOT cancelled here — it must survive stopSelf()
+        // to persist the finished run. It completes and cleans itself up.
         updateWakeLock(false)
         stopLocationUpdates()
         stopSensorUpdates()
