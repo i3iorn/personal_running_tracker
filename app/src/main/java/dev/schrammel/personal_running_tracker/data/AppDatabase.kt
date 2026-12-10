@@ -208,6 +208,7 @@ abstract class AppDatabase : RoomDatabase() {
                         feelRating INTEGER
                     )
                 """.trimIndent())
+                // Copy all columns except feelRating (may not exist in old table; nullable in new)
                 db.execSQL("""
                     INSERT INTO runs_new (
                         id, startTimestamp, endTimestamp, elapsedDurationSeconds,
@@ -218,7 +219,7 @@ abstract class AppDatabase : RoomDatabase() {
                         trackingAlgorithmVersion, userAdjusted, notes,
                         runningDurationSeconds, walkingDurationSeconds, activityType,
                         startWeatherSummary, endWeatherSummary, createdAt,
-                        modifiedAt, feelRating
+                        modifiedAt
                     )
                     SELECT
                         id, startTimestamp, endTimestamp, elapsedDurationSeconds,
@@ -231,7 +232,7 @@ abstract class AppDatabase : RoomDatabase() {
                         COALESCE(walkingDurationSeconds, 0),
                         COALESCE(activityType, 'OUTDOOR_RUN'),
                         startWeatherSummary, endWeatherSummary, createdAt,
-                        modifiedAt, feelRating
+                        modifiedAt
                     FROM runs
                 """.trimIndent())
                 db.execSQL("DROP TABLE runs")
