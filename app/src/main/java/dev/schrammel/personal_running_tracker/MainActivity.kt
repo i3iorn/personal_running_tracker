@@ -713,6 +713,7 @@ class MainActivity : AppLockActivity() {
         lifecycleScope.launch {
             try {
                 repository.allRuns.collect { runs ->
+                    android.util.Log.d("MainActivity", "History flow emitted ${runs.size} runs")
                     applyHistoryFilter(runs)
                 }
             } catch (error: Throwable) {
@@ -740,15 +741,17 @@ class MainActivity : AppLockActivity() {
                 runCatching {
                     AppDatabase.getInstance(applicationContext as Application)
                         .runDao().getAllRuns().map { it.toRecord() }
-                }.onFailure {
-                    android.util.Log.e("MainActivity", "Could not load run history", it)
-                }.getOrNull()
-            } ?: return@launch
+                }.onFailure { error ->
+                    android.util.Log.e("MainActivity", "Could not load run history", error)
+                }.getOrElse { _ -> emptyList<dev.schrammel.personal_running_tracker.model.RunRecord>() }
+            }
+            android.util.Log.d("MainActivity", "Direct DB query returned ${runs.size} runs")
             applyHistoryFilter(runs)
         }
     }
 
     private fun applyHistoryFilter(runs: List<dev.schrammel.personal_running_tracker.model.RunRecord>) {
+        android.util.Log.d("MainActivity", "applyHistoryFilter: runs=${runs.size}, filterDays=$filterDays")
         val prefs = TrackingPreferences(this)
         val units = dev.schrammel.personal_running_tracker.domain.units.Units
         displayedRuns = runs.filter { run ->
@@ -761,6 +764,7 @@ class MainActivity : AppLockActivity() {
         binding.emptyHistoryText.text = if (runs.isEmpty())
             "No runs yet — hit Start Run to record your first one."
         else "No runs in this period."
+        android.util.Log.d("MainActivity", "applyHistoryFilter: displayedRuns=${displayedRuns.size}, emptyTextVisible=${binding.emptyHistoryText.visibility == View.VISIBLE}")
         val fmt = java.text.SimpleDateFormat("MMM d HH:mm", java.util.Locale.US)
         historyAdapter.setRows(displayedRuns.map { run ->
             val name = run.notes.lineSequence().firstOrNull { it.isNotBlank() }?.take(30)
