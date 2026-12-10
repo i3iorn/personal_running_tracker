@@ -17,4 +17,7 @@ interface LapDao {
 
     @Query("DELETE FROM laps")
     suspend fun clear()
+
+    @Query("UPDATE laps SET runId = :newRunId WHERE runId = :oldRunId")
+    suspend fun updateRunId(oldRunId: Long, newRunId: Long): Int
 }

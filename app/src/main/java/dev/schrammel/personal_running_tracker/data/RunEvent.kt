@@ -23,6 +23,9 @@ interface RunEventDao {
 
     @Query("SELECT * FROM run_events WHERE runId = :runId ORDER BY timestamp ASC")
     suspend fun getEventsForRun(runId: Long): List<RunEvent>
+
+    @Query("UPDATE run_events SET runId = :newRunId WHERE runId = :oldRunId")
+    suspend fun updateRunId(oldRunId: Long, newRunId: Long): Int
 }
 
 /** Cached personal records per distance (ultra review #12): avoids rescanning

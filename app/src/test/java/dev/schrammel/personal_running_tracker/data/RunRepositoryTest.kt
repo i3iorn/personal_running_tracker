@@ -24,7 +24,7 @@ class RunRepositoryTest {
     fun setUp() {
         val appContext = ApplicationProvider.getApplicationContext<Application>()
         db = Room.inMemoryDatabaseBuilder(appContext, AppDatabase::class.java).build()
-        repository = RunRepository(db, CoroutineScope(Dispatchers.Unconfined))
+        repository = RunRepository(db)
     }
 
     private fun sampleRun(notes: String? = null): RunEntity = RunEntity(

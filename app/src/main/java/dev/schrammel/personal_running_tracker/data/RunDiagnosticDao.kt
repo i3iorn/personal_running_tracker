@@ -19,4 +19,7 @@ interface RunDiagnosticDao {
 
     @Query("SELECT * FROM run_diagnostics ORDER BY runId DESC")
     suspend fun getAllDiagnostics(): List<RunDiagnostic>
+
+    @Query("UPDATE run_diagnostics SET runId = :newRunId WHERE runId = :oldRunId")
+    suspend fun updateRunId(oldRunId: Long, newRunId: Long): Int
 }

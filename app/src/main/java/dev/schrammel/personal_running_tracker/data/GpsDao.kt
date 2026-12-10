@@ -17,4 +17,7 @@ interface GpsDao {
 
     @Query("SELECT * FROM gps_observations ORDER BY timestamp ASC")
     suspend fun getAllGps(): List<GpsEntity>
+
+    @Query("UPDATE gps_observations SET runId = :newRunId WHERE runId = :oldRunId")
+    suspend fun updateRunId(oldRunId: Long, newRunId: Long): Int
 }

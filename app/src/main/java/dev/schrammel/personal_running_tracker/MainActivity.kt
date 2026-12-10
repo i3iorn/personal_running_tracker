@@ -296,7 +296,7 @@ class MainActivity : AppLockActivity() {
         pendingPhotoRunId = savedInstanceState?.getLong("pending_photo_run_id") ?: 0L
 
         val db = AppDatabase.getInstance(applicationContext as Application)
-        repository = RunRepository(db, CoroutineScope(Dispatchers.Default + SupervisorJob()))
+        repository = RunRepository(db)
 
         binding.titleText.text = "Personal Running Tracker"
         binding.statusText.text = "Ready"
@@ -438,6 +438,7 @@ class MainActivity : AppLockActivity() {
     override fun onResume() {
         super.onResume()
         refreshActiveRouteLabel()
+        refreshHistoryFromDatabase()
         val prefs = TrackingPreferences(this)
         if (prefs.mediaControlsEnabled) {
             musicController.start()
@@ -710,13 +711,40 @@ class MainActivity : AppLockActivity() {
         historyAdapter = HistoryAdapter(this)
         binding.runHistoryList.adapter = historyAdapter
         lifecycleScope.launch {
-            repository.allRuns.collect { runs ->
-                applyHistoryFilter(runs)
+            try {
+                repository.allRuns.collect { runs ->
+                    applyHistoryFilter(runs)
+                }
+            } catch (error: Throwable) {
+                // A dead collector must not hide saved runs; reload from the DB.
+                android.util.Log.e("MainActivity", "History stream failed", error)
+                refreshHistoryFromDatabase()
             }
         }
+        // Always paint from the database on open as well. The stream above is the
+        // live path, but a stuck/closed Room invalidation flow previously left the
+        // list empty even though the run was committed.
+        refreshHistoryFromDatabase()
         binding.filterButton.setOnClickListener { showFilterDialog() }
         binding.titleText.setOnClickListener {
             startActivity(android.content.Intent(this, SettingsActivity::class.java))
+        }
+    }
+
+    private var historyRefreshJob: kotlinx.coroutines.Job? = null
+
+    /** Reads runs straight from the database and renders them, independent of the live flow. */
+    private fun refreshHistoryFromDatabase() {
+        historyRefreshJob = lifecycleScope.launch {
+            val runs = withContext(Dispatchers.IO) {
+                runCatching {
+                    AppDatabase.getInstance(applicationContext as Application)
+                        .runDao().getAllRuns().map { it.toRecord() }
+                }.onFailure {
+                    android.util.Log.e("MainActivity", "Could not load run history", it)
+                }.getOrNull()
+            } ?: return@launch
+            applyHistoryFilter(runs)
         }
     }
 
@@ -967,30 +995,30 @@ class MainActivity : AppLockActivity() {
         })
         binding.statusText.text = "Run finished"
         lifecycleScope.launch {
-            // The service writes the run asynchronously; poll briefly. Prefer the
-            // bound service but fall back to the history stream so the summary still
-            // appears when the activity is not bound to the service.
+            // The service writes the run asynchronously. Query the database directly
+            // rather than trusting the bound service or the live history flow: either
+            // one can be gone if the service was recreated while the activity was away.
+            val db = AppDatabase.getInstance(applicationContext as Application)
             var summary: dev.schrammel.personal_running_tracker.data.RunEntity? = null
             var diag: dev.schrammel.personal_running_tracker.data.RunDiagnostic? = null
             var attempts = 0
-            while (summary == null && attempts < 15) {
+            while (summary == null && attempts < 20) {
                 attempts++
-                kotlinx.coroutines.delay(500)
-                val svc = trackingService
-                if (svc != null) {
-                    summary = svc.fetchLastRunSummary()
-                    diag = svc.fetchLastRunDiagnostic()
+                kotlinx.coroutines.delay(400)
+                summary = withContext(Dispatchers.IO) {
+                    db.runDao().getAllRuns().firstOrNull { it.createdAt >= finishedAt }
                 }
-                if (summary == null) {
-                    val latest = repository.allRuns.value.firstOrNull()
-                    if (latest != null && latest.createdAt >= finishedAt) {
-                        val db = AppDatabase.getInstance(applicationContext as Application)
-                        summary = db.runDao().getRunById(latest.id)
-                        diag = summary?.let { db.runDiagnosticDao().getDiagnosticByRunId(it.id) }
+                diag = summary?.let {
+                    withContext(Dispatchers.IO) {
+                        db.runDiagnosticDao().getDiagnosticByRunId(it.id)
                     }
                 }
             }
+            refreshHistoryFromDatabase()
             summary?.let { showRunSummary(it, diag) }
+            if (summary == null) {
+                binding.statusText.text = "Run was not saved — check the notification"
+            }
         }
     }
 
@@ -1135,6 +1163,7 @@ class MainActivity : AppLockActivity() {
                             modifiedAt = System.currentTimeMillis(),
                         )
                     )
+                    withContext(Dispatchers.Main) { refreshHistoryFromDatabase() }
                 }
             }
             .setNegativeButton("Close", null)

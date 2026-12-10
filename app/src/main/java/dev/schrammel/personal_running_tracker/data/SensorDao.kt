@@ -11,6 +11,9 @@ interface SensorDao {
 
     @Query("SELECT * FROM sensor_observations WHERE runId = :runId ORDER BY timestampMs ASC")
     suspend fun getSensorsForRun(runId: Long): List<SensorEntity>
+
+    @Query("UPDATE sensor_observations SET runId = :newRunId WHERE runId = :oldRunId")
+    suspend fun updateRunId(oldRunId: Long, newRunId: Long): Int
 }
 
 @Dao
@@ -20,4 +23,7 @@ interface EstimatedPositionDao {
 
     @Query("SELECT * FROM estimated_positions WHERE runId = :runId ORDER BY timestampMs ASC")
     suspend fun getEstimatedPositionsForRun(runId: Long): List<EstimatedPositionEntity>
+
+    @Query("UPDATE estimated_positions SET runId = :newRunId WHERE runId = :oldRunId")
+    suspend fun updateRunId(oldRunId: Long, newRunId: Long): Int
 }

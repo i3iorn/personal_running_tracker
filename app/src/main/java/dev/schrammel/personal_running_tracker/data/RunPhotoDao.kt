@@ -17,4 +17,7 @@ interface RunPhotoDao {
 
     @Query("DELETE FROM run_photos")
     suspend fun clear()
+
+    @Query("UPDATE run_photos SET runId = :newRunId WHERE runId = :oldRunId")
+    suspend fun updateRunId(oldRunId: Long, newRunId: Long): Int
 }

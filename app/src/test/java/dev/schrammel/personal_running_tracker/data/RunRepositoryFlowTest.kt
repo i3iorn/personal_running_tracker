@@ -3,10 +3,8 @@ package dev.schrammel.personal_running_tracker.data
 import android.app.Application
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
@@ -25,7 +23,7 @@ class RunRepositoryFlowTest {
     fun setUp() {
         val appContext = ApplicationProvider.getApplicationContext<Application>()
         db = Room.inMemoryDatabaseBuilder(appContext, AppDatabase::class.java).build()
-        repository = RunRepository(db, CoroutineScope(Dispatchers.Default + SupervisorJob()))
+        repository = RunRepository(db)
     }
 
     private fun sampleRun(): RunEntity = RunEntity(
@@ -53,12 +51,7 @@ class RunRepositoryFlowTest {
     fun `allRuns emits a saved run`() = runBlocking {
         repository.saveRun(sampleRun())
         val runs = withTimeout(5_000) {
-            var current = repository.allRuns.value
-            while (current.isEmpty()) {
-                delay(50)
-                current = repository.allRuns.value
-            }
-            current
+            repository.allRuns.first { it.isNotEmpty() }
         }
         assertEquals(1, runs.size)
     }
@@ -67,12 +60,7 @@ class RunRepositoryFlowTest {
     fun `allRuns emits a directly inserted run`() = runBlocking {
         db.runDao().insertRun(sampleRun())
         val runs = withTimeout(5_000) {
-            var current = repository.allRuns.value
-            while (current.isEmpty()) {
-                delay(50)
-                current = repository.allRuns.value
-            }
-            current
+            repository.allRuns.first { it.isNotEmpty() }
         }
         assertEquals(1, runs.size)
     }

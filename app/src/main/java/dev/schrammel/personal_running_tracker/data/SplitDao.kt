@@ -14,4 +14,7 @@ interface SplitDao {
 
     @Query("SELECT * FROM run_splits WHERE runId = :runId ORDER BY splitNumber ASC")
     suspend fun getSplitsForRun(runId: Long): List<SplitEntity>
+
+    @Query("UPDATE run_splits SET runId = :newRunId WHERE runId = :oldRunId")
+    suspend fun updateRunId(oldRunId: Long, newRunId: Long): Int
 }
