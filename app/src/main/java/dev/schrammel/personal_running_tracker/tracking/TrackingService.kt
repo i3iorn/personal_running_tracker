@@ -987,6 +987,7 @@ class TrackingService : Service(), SensorAdapter.Callback {
                             computeAndStoreSplits(generatedRunId)
                             updatePersonalRecordCache(generatedRunId)
                             val allRuns = database.runDao().getAllRuns()
+                            Log.i("TrackingService", "After derived data: ${allRuns.size} total runs in DB")
                             val currentRun = database.runDao().getRunById(generatedRunId)
                             if (currentRun != null &&
                                 dev.schrammel.personal_running_tracker.domain.PersonalBestTracker
@@ -1044,6 +1045,9 @@ class TrackingService : Service(), SensorAdapter.Callback {
             if (result.isSuccess) {
                 val generatedId = result.getOrThrow()
                 Log.i("TrackingService", "Run saved successfully with generated ID: $generatedId")
+                // Verify the run is immediately readable
+                val verifyRun = database.runDao().getRunById(generatedId)
+                Log.i("TrackingService", "Verify read: ${if (verifyRun != null) "FOUND id=${verifyRun.id}" else "NOT FOUND"}")
                 return generatedId
             }
             logFinalizationFailure("run save attempt ${attempt + 1}", result.exceptionOrNull()!!)
