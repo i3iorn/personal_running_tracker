@@ -10,7 +10,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
 
 @TypeConverters(Converters::class)
-@Database(entities = [RunEntity::class, GpsEntity::class, SensorEntity::class, EstimatedPositionEntity::class, RunDiagnostic::class, SplitEntity::class, RunStateEntity::class, RunEvent::class, PersonalRecordCache::class, TargetEntity::class, GoalEntity::class, LapEntity::class, RouteEntity::class, RoutePointEntity::class, SafetyContactEntity::class, RunPhotoEntity::class, OfflineRegionEntity::class], version = 10, exportSchema = false)
+@Database(entities = [RunEntity::class, GpsEntity::class, SensorEntity::class, EstimatedPositionEntity::class, RunDiagnostic::class, SplitEntity::class, RunStateEntity::class, RunEvent::class, PersonalRecordCache::class, TargetEntity::class, GoalEntity::class, LapEntity::class, RouteEntity::class, RoutePointEntity::class, SafetyContactEntity::class, RunPhotoEntity::class, OfflineRegionEntity::class], version = 11, exportSchema = false)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun runDao(): RunDao
     abstract fun gpsDao(): GpsDao
@@ -54,7 +54,7 @@ abstract class AppDatabase : RoomDatabase() {
                 AppDatabase::class.java,
                 "personal_running_tracker.db"
             )
-                .addMigrations(MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10)
+                .addMigrations(MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11)
 
             encryption.passphrase?.let { passphrase ->
                 builder.openHelperFactory(SupportOpenHelperFactory(passphrase))
@@ -173,6 +173,69 @@ abstract class AppDatabase : RoomDatabase() {
                 db.execSQL("ALTER TABLE runs ADD COLUMN startWeatherSummary TEXT")
                 db.execSQL("ALTER TABLE runs ADD COLUMN endWeatherSummary TEXT")
                 db.execSQL("ALTER TABLE run_state ADD COLUMN runStartWeatherSummary TEXT")
+            }
+        }
+
+        /** Fixes schema mismatch for runs table (Room + SQLCipher strict validation). */
+        private val MIGRATION_10_11 = object : Migration(10, 11) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("""
+                    CREATE TABLE runs_new (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        startTimestamp INTEGER NOT NULL,
+                        endTimestamp INTEGER NOT NULL,
+                        elapsedDurationSeconds INTEGER NOT NULL,
+                        movingDurationSeconds INTEGER NOT NULL,
+                        pausedDurationSeconds INTEGER NOT NULL,
+                        distanceMeters REAL NOT NULL,
+                        originalDistanceMeters REAL NOT NULL,
+                        averagePaceSecondsPerMeter REAL NOT NULL,
+                        averageSpeedMetersPerSecond REAL NOT NULL,
+                        elevationGainMeters REAL NOT NULL,
+                        elevationLossMeters REAL NOT NULL,
+                        stepCount INTEGER NOT NULL,
+                        trackingProfile TEXT NOT NULL,
+                        trackingAlgorithmVersion TEXT NOT NULL,
+                        userAdjusted INTEGER NOT NULL DEFAULT 0,
+                        notes TEXT NOT NULL DEFAULT '',
+                        runningDurationSeconds INTEGER NOT NULL DEFAULT 0,
+                        walkingDurationSeconds INTEGER NOT NULL DEFAULT 0,
+                        activityType TEXT NOT NULL DEFAULT 'OUTDOOR_RUN',
+                        startWeatherSummary TEXT,
+                        endWeatherSummary TEXT,
+                        createdAt INTEGER NOT NULL,
+                        modifiedAt INTEGER NOT NULL,
+                        feelRating INTEGER
+                    )
+                """.trimIndent())
+                db.execSQL("""
+                    INSERT INTO runs_new (
+                        id, startTimestamp, endTimestamp, elapsedDurationSeconds,
+                        movingDurationSeconds, pausedDurationSeconds, distanceMeters,
+                        originalDistanceMeters, averagePaceSecondsPerMeter,
+                        averageSpeedMetersPerSecond, elevationGainMeters,
+                        elevationLossMeters, stepCount, trackingProfile,
+                        trackingAlgorithmVersion, userAdjusted, notes,
+                        runningDurationSeconds, walkingDurationSeconds, activityType,
+                        startWeatherSummary, endWeatherSummary, createdAt,
+                        modifiedAt, feelRating
+                    )
+                    SELECT
+                        id, startTimestamp, endTimestamp, elapsedDurationSeconds,
+                        movingDurationSeconds, pausedDurationSeconds, distanceMeters,
+                        originalDistanceMeters, averagePaceSecondsPerMeter,
+                        averageSpeedMetersPerSecond, elevationGainMeters,
+                        elevationLossMeters, stepCount, trackingProfile,
+                        trackingAlgorithmVersion, userAdjusted, notes,
+                        COALESCE(runningDurationSeconds, 0),
+                        COALESCE(walkingDurationSeconds, 0),
+                        COALESCE(activityType, 'OUTDOOR_RUN'),
+                        startWeatherSummary, endWeatherSummary, createdAt,
+                        modifiedAt, feelRating
+                    FROM runs
+                """.trimIndent())
+                db.execSQL("DROP TABLE runs")
+                db.execSQL("ALTER TABLE runs_new RENAME TO runs")
             }
         }
     }
