@@ -2,6 +2,7 @@ package dev.schrammel.personal_running_tracker.data
 
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase as FrameworkSQLiteDatabase
+import android.os.Build
 import net.zetetic.database.sqlcipher.SQLiteDatabase as CipherSQLiteDatabase
 import java.io.File
 import java.io.FileInputStream
@@ -22,6 +23,14 @@ internal object DatabaseEncryption {
     fun prepare(context: Context): DatabaseEncryptionState {
         // Robolectric has no SQLCipher native library. Unit tests use Room's in-memory SQLite.
         if (isRobolectricRuntime()) return DatabaseEncryptionState(null, null)
+
+        // Refuse to initialize the encrypted database on a rooted or tampered device.
+        // A root shell can extract the SQLCipher passphrase from the app's private data.
+        if (isDeviceRootedOrTampered(context)) {
+            throw IllegalStateException(
+                "Device appears to be rooted or tampered; encrypted database initialization aborted.",
+            )
+        }
 
         System.loadLibrary("sqlcipher")
         val passphrase = DatabaseKeyManager.getPassphrase(context)
@@ -181,5 +190,31 @@ internal object DatabaseEncryption {
         true
     } catch (_: ClassNotFoundException) {
         false
+    }
+
+    /** Detects rooted or tampered devices that could expose the SQLCipher passphrase. */
+    private fun isDeviceRootedOrTampered(context: Context): Boolean {
+        // Debuggable builds allow debugging and data extraction.
+        if (context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) {
+            return true
+        }
+        // Test-keys indicate a userdebug/eng build.
+        if (Build.TAGS.contains("test-keys")) return true
+        // Common su binary locations.
+        val suPaths = listOf(
+            "/system/bin/su", "/system/xbin/su", "/system/sbin/su",
+            "/sbin/su", "/vendor/bin/su", "/vendor/xbin/su",
+            "/data/local/xbin/su", "/data/local/bin/su",
+            "/data/local/su", "/system/sd/xbin/su",
+        )
+        if (suPaths.any { File(it).exists() }) return true
+        // Presence of root management apps.
+        val rootPackages = listOf(
+            "com.chainfire.root", "com.topjohnwu.magisk",
+            "com.koushikdutta.superuser", "com.noshufou.android.su",
+        )
+        val pm = context.packageManager
+        if (rootPackages.any { pm.getPackageInfo(it, 0) != null }) return true
+        return false
     }
 }

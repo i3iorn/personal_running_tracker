@@ -116,6 +116,10 @@ dependencies {
     implementation("androidx.room:room-runtime:2.8.5")
     implementation("androidx.room:room-ktx:2.8.5")
     implementation("androidx.sqlite:sqlite:2.7.0")
+    // Encrypted at-rest preferences for sensitive settings
+    implementation("androidx.security:security-crypto:1.1.0-alpha06")
+    // Biometric prompt for faster app-lock re-authentication
+    implementation("androidx.biometric:biometric:1.1.0")
     implementation("net.zetetic:sqlcipher-android:4.21.0@aar")
     ksp("androidx.room:room-compiler:2.8.5")
     implementation("org.maplibre.gl:android-sdk:13.8.0")

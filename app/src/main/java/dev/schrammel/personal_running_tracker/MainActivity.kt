@@ -602,11 +602,11 @@ class MainActivity : AppLockActivity() {
     private fun requestBackupPassword(confirm: Boolean, onPassword: (String) -> Unit) {
         val password = EditText(this).apply {
             hint = "Backup password (12+ characters)"
-            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD or android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
         }
         val confirmation = if (confirm) EditText(this).apply {
             hint = "Confirm backup password"
-            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD or android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
         } else null
         val fields = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL

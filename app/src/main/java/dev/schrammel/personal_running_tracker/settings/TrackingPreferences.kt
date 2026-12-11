@@ -1,15 +1,74 @@
 package dev.schrammel.personal_running_tracker.settings
 
 import android.content.Context
+import android.content.SharedPreferences
+import androidx.security.crypto.EncryptedSharedPreferences
+import androidx.security.crypto.MasterKey
+import java.io.File
 
 enum class DistanceUnit { KILOMETERS, MILES }
 enum class PaceUnit { MIN_PER_KM, MIN_PER_MILE }
 enum class SpeedDisplayMode { PACE, SPEED }
 
 class TrackingPreferences(context: Context) {
-    private val prefs = context.applicationContext.getSharedPreferences(
-        "personal_running_tracker_prefs", Context.MODE_PRIVATE,
-    )
+    private val prefs: SharedPreferences = encryptedPrefs(context.applicationContext)
+
+    private fun encryptedPrefs(appContext: Context): SharedPreferences {
+        // Robolectric has no AndroidKeyStore; fall back to plain SharedPreferences in tests.
+        if (isRobolectricRuntime()) {
+            return appContext.getSharedPreferences("personal_running_tracker_prefs", Context.MODE_PRIVATE)
+        }
+
+        // Migrate values from legacy plaintext SharedPreferences if present.
+        val migrated = mutableMapOf<String, Any>()
+        val legacyPrefsFile = File(appContext.getFilesDir().parentFile, "shared_prefs/personal_running_tracker_prefs.xml")
+        if (legacyPrefsFile.exists()) {
+            val legacy = appContext.getSharedPreferences("personal_running_tracker_prefs", Context.MODE_PRIVATE)
+            for ((key, value) in legacy.all) {
+                value?.let { migrated[key] = it }
+            }
+            appContext.deleteSharedPreferences("personal_running_tracker_prefs")
+        }
+
+        val masterKey = MasterKey.Builder(appContext)
+            .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
+            .build()
+        val encrypted = EncryptedSharedPreferences.create(
+            appContext,
+            "personal_running_tracker_prefs",
+            masterKey,
+            EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+            EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
+        )
+
+        if (migrated.isNotEmpty()) {
+            val editor = encrypted.edit()
+            for ((key, value) in migrated) {
+                when (value) {
+                    is String -> editor.putString(key, value)
+                    is Int -> editor.putInt(key, value)
+                    is Long -> editor.putLong(key, value)
+                    is Boolean -> editor.putBoolean(key, value)
+                    is Float -> editor.putFloat(key, value)
+                }
+            }
+            editor.apply()
+        }
+
+        return encrypted
+    }
+
+    private fun isRobolectricRuntime(): Boolean = try {
+        Class.forName("org.robolectric.Robolectric")
+        true
+    } catch (_: ClassNotFoundException) {
+        false
+    }
+
+    private inline fun <reified T : Enum<T>> enumPref(key: String, fallback: T): T =
+        prefs.getString(key, fallback.name)?.let { raw ->
+            enumValues<T>().firstOrNull { it.name.equals(raw, ignoreCase = true) }
+        } ?: fallback
 
     var distanceUnit: DistanceUnit
         get() = enumPref("distance_unit", DistanceUnit.KILOMETERS)
@@ -23,11 +82,6 @@ class TrackingPreferences(context: Context) {
     var speedDisplayMode: SpeedDisplayMode
         get() = enumPref("speed_display_mode", SpeedDisplayMode.PACE)
         set(value) { prefs.edit().putString("speed_display_mode", value.name).apply() }
-
-    private inline fun <reified T : Enum<T>> enumPref(key: String, fallback: T): T =
-        prefs.getString(key, fallback.name)?.let { raw ->
-            enumValues<T>().firstOrNull { it.name.equals(raw, ignoreCase = true) }
-        } ?: fallback
 
     var trackingProfile: String
         get() {
@@ -56,6 +110,11 @@ class TrackingPreferences(context: Context) {
     var appLockEnabled: Boolean
         get() = prefs.getBoolean("app_lock_enabled", false)
         set(value) { prefs.edit().putBoolean("app_lock_enabled", value).apply() }
+
+    /** Allow biometric unlock as an alternative to device PIN/pattern/password. */
+    var useBiometricUnlock: Boolean
+        get() = prefs.getBoolean("use_biometric_unlock", true)
+        set(value) { prefs.edit().putBoolean("use_biometric_unlock", value).apply() }
 
     var onboardingShown: Boolean
         get() = prefs.getBoolean("onboarding_shown", false)
