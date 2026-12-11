@@ -13,6 +13,10 @@ No personal data is collected, transmitted, or stored remotely. All data generat
 - Suggested routes and the personal heatmap are computed entirely on-device from local GPS history. Only map tiles are requested; your tracks and derived suggestions are never uploaded.
 - No analytics, telemetry, crash reporting, or advertising SDKs are included.
 
+### Weather lookups (opt-in)
+
+When `weatherEnabled` is turned on in Settings, the app sends the current GPS coordinates (latitude/longitude) to Open-Meteo (`https://api.open-meteo.com/v1/forecast`) at the start of an outdoor run and at run finish. Coordinates are sent over HTTPS only, only for enabled outdoor runs, and never combined with any personal identifier. Weather summaries are stored locally with the run history; nothing is uploaded. If weather is disabled, no coordinates are ever transmitted.
+
 ## Storage
 
 - All runs, GPS points, sensor data, and settings are stored locally in a SQLCipher-encrypted SQLite database via Room. A random per-install database passphrase is wrapped with an Android Keystore key.
@@ -30,7 +34,7 @@ No personal data is collected, transmitted, or stored remotely. All data generat
 | FOREGROUND_SERVICE | Continuous tracking while recording | Yes |
 | FOREGROUND_SERVICE_LOCATION | Location foreground service (Android 34+) | Yes |
 | WAKE_LOCK | Keep device awake during active tracking | Yes |
-| INTERNET | Optional map tiles and user-initiated offline downloads | No (declared, not used by recording) |
+| INTERNET | Optional map tiles, user-initiated offline downloads, and opt-in weather lookups | No (declared, used only for optional features) |
 | ACCESS_NETWORK_STATE | Optional map download handling | No (declared, not used by recording) |
 
 No contacts, microphone, camera, storage (beyond export), or body sensors are requested.

@@ -58,6 +58,8 @@ class GpxImporter {
             val node = trkpts.item(i) as Element
             val lat = (node.attributes.getNamedItem("lat")?.nodeValue)?.toDouble() ?: 0.0
             val lon = (node.attributes.getNamedItem("lon")?.nodeValue)?.toDouble() ?: 0.0
+            require(lat in -90.0..90.0) { "Invalid latitude $lat" }
+            require(lon in -180.0..180.0) { "Invalid longitude $lon" }
             val ele = (node.attributes.getNamedItem("ele")?.nodeValue)?.toDouble() ?: 0.0
 
             // Support time as attribute (our exporter format) or child element (standard GPX)
