@@ -937,7 +937,9 @@ class TrackingService : Service(), SensorAdapter.Callback {
         } else null
         if (finishedRunId > 0L) {
             lastFinishedRunId = finishedRunId
-            serviceScope.launch {
+            // Finalization must survive onDestroy()/stopSelf() so a destroyed service
+            // cannot lose the finished run; only serviceScope is cancelled there.
+            finalizationScope.launch {
                 flushPendingGps()
                 runFinalizer.finalizeRun(
                     runId = finishedRunId,
@@ -959,7 +961,7 @@ class TrackingService : Service(), SensorAdapter.Callback {
                     batteryStartPct = batteryStartPct,
                     onComplete = { generatedRunId ->
                         lastFinishedRunId = generatedRunId
-                        serviceScope.launch {
+                        finalizationScope.launch {
                             runCatching { database.runStateDao().clear() }
                             runCatching { stopForeground(0) }
                             stopSelf()
@@ -967,7 +969,7 @@ class TrackingService : Service(), SensorAdapter.Callback {
                     },
                     onFailure = { _, _ ->
                         // RunFinalizer handles logging and notification internally
-                        serviceScope.launch {
+                        finalizationScope.launch {
                             runCatching { database.runStateDao().clear() }
                             runCatching { stopForeground(0) }
                             stopSelf()
