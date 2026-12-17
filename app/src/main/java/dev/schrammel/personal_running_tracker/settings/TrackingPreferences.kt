@@ -16,46 +16,62 @@ class TrackingPreferences(context: Context) {
     private fun encryptedPrefs(appContext: Context): SharedPreferences {
         // Robolectric has no AndroidKeyStore; fall back to plain SharedPreferences in tests.
         if (isRobolectricRuntime()) {
-            return appContext.getSharedPreferences("personal_running_tracker_prefs", Context.MODE_PRIVATE)
+            return appContext.getSharedPreferences(PREFS_FILE, Context.MODE_PRIVATE)
         }
+        cachedPrefs?.let { return it }
+        synchronized(PREFS_LOCK) {
+            cachedPrefs?.let { return it }
+            val migrated = migrateLegacyPlaintext(appContext)
+            val masterKey = MasterKey.Builder(appContext)
+                .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
+                .build()
+            val encrypted = EncryptedSharedPreferences.create(
+                appContext,
+                PREFS_FILE,
+                masterKey,
+                EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+                EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
+            )
 
-        // Migrate values from legacy plaintext SharedPreferences if present.
-        val migrated = mutableMapOf<String, Any>()
-        val legacyPrefsFile = File(appContext.getFilesDir().parentFile, "shared_prefs/personal_running_tracker_prefs.xml")
-        if (legacyPrefsFile.exists()) {
-            val legacy = appContext.getSharedPreferences("personal_running_tracker_prefs", Context.MODE_PRIVATE)
-            for ((key, value) in legacy.all) {
-                value?.let { migrated[key] = it }
-            }
-            appContext.deleteSharedPreferences("personal_running_tracker_prefs")
-        }
-
-        val masterKey = MasterKey.Builder(appContext)
-            .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
-            .build()
-        val encrypted = EncryptedSharedPreferences.create(
-            appContext,
-            "personal_running_tracker_prefs",
-            masterKey,
-            EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-            EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
-        )
-
-        if (migrated.isNotEmpty()) {
-            val editor = encrypted.edit()
-            for ((key, value) in migrated) {
-                when (value) {
-                    is String -> editor.putString(key, value)
-                    is Int -> editor.putInt(key, value)
-                    is Long -> editor.putLong(key, value)
-                    is Boolean -> editor.putBoolean(key, value)
-                    is Float -> editor.putFloat(key, value)
+            if (migrated.isNotEmpty()) {
+                val editor = encrypted.edit()
+                for ((key, value) in migrated) {
+                    when (value) {
+                        is String -> editor.putString(key, value)
+                        is Int -> editor.putInt(key, value)
+                        is Long -> editor.putLong(key, value)
+                        is Boolean -> editor.putBoolean(key, value)
+                        is Float -> editor.putFloat(key, value)
+                    }
                 }
+                editor.apply()
             }
-            editor.apply()
-        }
 
-        return encrypted
+            cachedPrefs = encrypted
+            return encrypted
+        }
+    }
+
+    /** Copies legacy plaintext prefs once, then deletes the plaintext file. */
+    private fun migrateLegacyPlaintext(appContext: Context): Map<String, Any> {
+        val legacyPrefsFile = File(appContext.getFilesDir().parentFile, "shared_prefs/$PREFS_FILE.xml")
+        if (!legacyPrefsFile.exists()) return emptyMap()
+        val legacy = appContext.getSharedPreferences(PREFS_FILE, Context.MODE_PRIVATE)
+        val entries = legacy.all.toMap()
+        // EncryptedSharedPreferences stores its Tink keysets under reserved keys in
+        // the same file; presence of those means this file is already encrypted.
+        if (entries.keys.any { it.startsWith(ENCRYPTED_PREFS_RESERVED_PREFIX) }) {
+            return emptyMap()
+        }
+        appContext.deleteSharedPreferences(PREFS_FILE)
+        return entries.mapNotNull { (key, value) -> value?.let { key to it } }.toMap()
+    }
+
+    private companion object {
+        private const val PREFS_FILE = "personal_running_tracker_prefs"
+        private const val ENCRYPTED_PREFS_RESERVED_PREFIX = "__androidx_security_crypto_encrypted_prefs_"
+        private val PREFS_LOCK = Any()
+        @Volatile private var cachedPrefs: SharedPreferences? = null
     }
 
     private fun isRobolectricRuntime(): Boolean = try {

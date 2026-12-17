@@ -1,8 +1,10 @@
 package dev.schrammel.personal_running_tracker.data
 
 import android.content.Context
+import android.content.pm.PackageManager
 import android.database.sqlite.SQLiteDatabase as FrameworkSQLiteDatabase
 import android.os.Build
+import dev.schrammel.personal_running_tracker.BuildConfig
 import net.zetetic.database.sqlcipher.SQLiteDatabase as CipherSQLiteDatabase
 import java.io.File
 import java.io.FileInputStream
@@ -24,9 +26,10 @@ internal object DatabaseEncryption {
         // Robolectric has no SQLCipher native library. Unit tests use Room's in-memory SQLite.
         if (isRobolectricRuntime()) return DatabaseEncryptionState(null, null)
 
-        // Refuse to initialize the encrypted database on a rooted or tampered device.
+        // Refuse to initialize the encrypted database on a rooted or tampered release device.
         // A root shell can extract the SQLCipher passphrase from the app's private data.
-        if (isDeviceRootedOrTampered(context)) {
+        // Debug builds skip this so local assembleDebug installs remain usable.
+        if (!BuildConfig.DEBUG && isDeviceRootedOrTampered(context)) {
             throw IllegalStateException(
                 "Device appears to be rooted or tampered; encrypted database initialization aborted.",
             )
@@ -194,10 +197,6 @@ internal object DatabaseEncryption {
 
     /** Detects rooted or tampered devices that could expose the SQLCipher passphrase. */
     private fun isDeviceRootedOrTampered(context: Context): Boolean {
-        // Debuggable builds allow debugging and data extraction.
-        if (context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) {
-            return true
-        }
         // Test-keys indicate a userdebug/eng build.
         if (Build.TAGS.contains("test-keys")) return true
         // Common su binary locations.
@@ -208,13 +207,20 @@ internal object DatabaseEncryption {
             "/data/local/su", "/system/sd/xbin/su",
         )
         if (suPaths.any { File(it).exists() }) return true
-        // Presence of root management apps.
+        // Presence of root management apps. getPackageInfo throws NameNotFoundException
+        // when an app is absent (or filtered by package visibility), so catch it.
         val rootPackages = listOf(
             "com.chainfire.root", "com.topjohnwu.magisk",
             "com.koushikdutta.superuser", "com.noshufou.android.su",
         )
         val pm = context.packageManager
-        if (rootPackages.any { pm.getPackageInfo(it, 0) != null }) return true
-        return false
+        return rootPackages.any { pkg ->
+            try {
+                pm.getPackageInfo(pkg, 0)
+                true
+            } catch (_: PackageManager.NameNotFoundException) {
+                false
+            }
+        }
     }
 }

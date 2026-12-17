@@ -1,6 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <!-- Root-management apps probed by DatabaseEncryption on API 30+. -->
+    <queries>
+        <package android:name="com.chainfire.root" />
+        <package android:name="com.topjohnwu.magisk" />
+        <package android:name="com.koushikdutta.superuser" />
+        <package android:name="com.noshufou.android.su" />
+    </queries>
+
     <!-- Location permission is requested at runtime in Phase 2. -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />

@@ -54,6 +54,7 @@ class RunningTrackerApp : Application() {
     }
 
     private fun installCrashHandler() {
+        val previousHandler = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
             try {
                 writeLogFile("UNCAUGHT_EXCEPTION", "${throwable.javaClass.name}: ${throwable.localizedMessage}\n${throwable.stackTraceToString()}")
@@ -68,6 +69,14 @@ class RunningTrackerApp : Application() {
                 fallback.writeText("UNCAUGHT_EXCEPTION: ${throwable.localizedMessage}\n${throwable.stackTraceToString()}\n")
             } catch (e2: Exception) {
                 // Ignore - we did our best
+            }
+            // Never swallow a crash: delegate to the platform handler so the
+            // process is killed instead of staying frozen with a dead main thread.
+            if (previousHandler != null) {
+                previousHandler.uncaughtException(thread, throwable)
+            } else {
+                android.os.Process.killProcess(android.os.Process.myPid())
+                kotlin.system.exitProcess(1)
             }
         }
     }
