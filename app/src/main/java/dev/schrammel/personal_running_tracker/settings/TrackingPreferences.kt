@@ -361,6 +361,15 @@ class TrackingPreferences(context: Context) {
         get() = prefs.getFloat("default_goal_value", 5000f).coerceIn(100f, 50_000f).toDouble()
         set(value) { prefs.edit().putFloat("default_goal_value", value.toFloat()).apply() }
 
+    // Backup & recovery
+    var backupPassphrase: String
+        get() = prefs.getString("backup_passphrase", "") ?: ""
+        set(value) { prefs.edit().putString("backup_passphrase", value).apply() }
+
+    var lastBackupTimestampMs: Long
+        get() = prefs.getLong("last_backup_timestamp_ms", 0L)
+        set(value) { prefs.edit().putLong("last_backup_timestamp_ms", value).apply() }
+
     var paceZoneBoundary1Percent: Int
         get() = prefs.getInt("pace_zone_boundary_1", 70).coerceIn(50, 90)
         set(value) { prefs.edit().putInt("pace_zone_boundary_1", value).apply() }

@@ -258,4 +258,20 @@ class TrackingPreferencesTest {
         prefs.mediaControlsEnabled = false
         assertEquals(false, prefs.mediaControlsEnabled)
     }
+
+    @Test
+    fun `backup passphrase defaults empty and round trips`() {
+        assertEquals("", prefs.backupPassphrase)
+        prefs.backupPassphrase = "secret123"
+        assertEquals("secret123", prefs.backupPassphrase)
+        prefs.backupPassphrase = ""
+        assertEquals("", prefs.backupPassphrase)
+    }
+
+    @Test
+    fun `last backup timestamp defaults zero and round trips`() {
+        assertEquals(0L, prefs.lastBackupTimestampMs)
+        prefs.lastBackupTimestampMs = 12345L
+        assertEquals(12345L, prefs.lastBackupTimestampMs)
+    }
 }

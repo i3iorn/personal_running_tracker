@@ -9,9 +9,11 @@ import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.Spinner
 import android.widget.TextView
+import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import com.google.android.material.switchmaterial.SwitchMaterial
 import dev.schrammel.personal_running_tracker.BuildConfig
+import dev.schrammel.personal_running_tracker.data.BackupManager
 import dev.schrammel.personal_running_tracker.settings.TrackingPreferences
 import dev.schrammel.personal_running_tracker.settings.DistanceUnit
 import dev.schrammel.personal_running_tracker.settings.PaceUnit
@@ -30,6 +32,7 @@ class SettingsActivity : AppLockActivity() {
     private lateinit var container: LinearLayout
     private lateinit var scrollView: ScrollView
     private var currentSectionContent: LinearLayout? = null
+    private var lastBackupView: TextView? = null
     private data class SettingsSection(
         val title: String,
         val root: LinearLayout,
@@ -238,6 +241,30 @@ class SettingsActivity : AppLockActivity() {
         switch("Weather during activity", { prefs.weatherEnabled }, { prefs.weatherEnabled = it },
             "When enabled, fetches current conditions at the first outdoor GPS fix and at finish via Open-Meteo. Your coordinates are sent only for these requests; indoor activities have no weather lookup.")
 
+        section("Backup & restore")
+        text("Backup passphrase (optional)", { prefs.backupPassphrase }, { prefs.backupPassphrase = it })
+        lastBackupView = TextView(this).apply {
+            text = "Last backup: ${formatTimestamp(prefs.lastBackupTimestampMs)}"
+            textSize = 15f
+            setPadding(0, 14, 0, 2)
+        }
+        content().addView(lastBackupView!!)
+        actionButton("Create encrypted backup now") {
+            val passphrase = prefs.backupPassphrase
+            if (passphrase.isBlank()) {
+                Toast.makeText(this@SettingsActivity, "Enter a passphrase first", Toast.LENGTH_SHORT).show()
+                return@actionButton
+            }
+            val manager = BackupManager(this@SettingsActivity)
+            try {
+                val file = manager.createBackup(passphrase)
+                prefs.lastBackupTimestampMs = System.currentTimeMillis()
+                lastBackupView?.text = "Last backup: ${formatTimestamp(prefs.lastBackupTimestampMs)}"
+                Toast.makeText(this@SettingsActivity, "Backup saved: ${file.name}", Toast.LENGTH_LONG).show()
+            } catch (e: Exception) {
+                Toast.makeText(this@SettingsActivity, "Backup failed: ${e.message}", Toast.LENGTH_LONG).show()
+            }
+        }
         section("Media")
         switch("Music controls", { prefs.mediaControlsEnabled }, { prefs.mediaControlsEnabled = it },
             "Shows play/pause/previous/next controls for the active music app on the run screen while recording. " +
@@ -548,4 +575,8 @@ class SettingsActivity : AppLockActivity() {
     internal fun fmtNum(n: Double): String =
         if (n == n.toLong().toDouble()) java.lang.String.format(java.util.Locale.US, "%.0f", n)
         else java.lang.String.format(java.util.Locale.US, "%.1f", n)
+
+    private fun formatTimestamp(ms: Long): String =
+        if (ms == 0L) "never"
+        else java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.getDefault()).format(java.util.Date(ms))
 }
