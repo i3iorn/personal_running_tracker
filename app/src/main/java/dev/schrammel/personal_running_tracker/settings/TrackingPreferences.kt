@@ -449,6 +449,15 @@ class TrackingPreferences(context: Context) {
         get() = prefs.getInt("interval_repeats", 8).coerceIn(1, 30)
         set(value) { prefs.edit().putInt("interval_repeats", value).apply() }
 
+    // ----- Gear / shoes -----
+    var gearName: String
+        get() = prefs.getString("gear_name", "") ?: ""
+        set(value) { prefs.edit().putString("gear_name", value).apply() }
+
+    var gearRetireDistanceMeters: Int
+        get() = prefs.getInt("gear_retire_distance_meters", 800_000).coerceIn(50_000, 3_000_000)
+        set(value) { prefs.edit().putInt("gear_retire_distance_meters", value).apply() }
+
     /** Clears every stored preference so all clamped defaults apply again. */
     fun resetAll() {
         prefs.edit().clear().apply()

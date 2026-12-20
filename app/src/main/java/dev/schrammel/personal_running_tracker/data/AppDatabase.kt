@@ -10,7 +10,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
 
 @TypeConverters(Converters::class)
-@Database(entities = [RunEntity::class, GpsEntity::class, SensorEntity::class, EstimatedPositionEntity::class, RunDiagnostic::class, SplitEntity::class, RunStateEntity::class, RunEvent::class, PersonalRecordCache::class, TargetEntity::class, GoalEntity::class, LapEntity::class, RouteEntity::class, RoutePointEntity::class, SafetyContactEntity::class, RunPhotoEntity::class, OfflineRegionEntity::class], version = 11, exportSchema = false)
+@Database(entities = [RunEntity::class, GpsEntity::class, SensorEntity::class, EstimatedPositionEntity::class, RunDiagnostic::class, SplitEntity::class, RunStateEntity::class, RunEvent::class, PersonalRecordCache::class, TargetEntity::class, GoalEntity::class, LapEntity::class, RouteEntity::class, RoutePointEntity::class, SafetyContactEntity::class, RunPhotoEntity::class, OfflineRegionEntity::class, GearEntity::class], version = 12, exportSchema = false)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun runDao(): RunDao
     abstract fun gpsDao(): GpsDao
@@ -29,6 +29,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun safetyContactDao(): SafetyContactDao
     abstract fun runPhotoDao(): RunPhotoDao
     abstract fun offlineRegionDao(): OfflineRegionDao
+    abstract fun gearDao(): GearDao
 
     companion object {
         @Volatile private var INSTANCE: AppDatabase? = null
@@ -54,7 +55,7 @@ abstract class AppDatabase : RoomDatabase() {
                 AppDatabase::class.java,
                 "personal_running_tracker.db"
             )
-                .addMigrations(MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11)
+                .addMigrations(MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12)
 
             encryption.passphrase?.let { passphrase ->
                 builder.openHelperFactory(SupportOpenHelperFactory(passphrase))
@@ -237,6 +238,24 @@ abstract class AppDatabase : RoomDatabase() {
                 """.trimIndent())
                 db.execSQL("DROP TABLE runs")
                 db.execSQL("ALTER TABLE runs_new RENAME TO runs")
+            }
+        }
+
+        /** Adds local shoes/gear records and nullable run assignment. */
+        private val MIGRATION_11_12 = object : Migration(11, 12) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE runs ADD COLUMN gearId INTEGER")
+                db.execSQL(
+                    """
+                        CREATE TABLE IF NOT EXISTS gear (
+                            id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                            name TEXT NOT NULL,
+                            retireAtMeters REAL NOT NULL,
+                            retired INTEGER NOT NULL,
+                            createdAt INTEGER NOT NULL
+                        )
+                    """.trimIndent()
+                )
             }
         }
     }

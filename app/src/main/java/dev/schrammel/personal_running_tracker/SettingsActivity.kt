@@ -1,5 +1,6 @@
 package dev.schrammel.personal_running_tracker
 
+import android.app.Application
 import android.os.Bundle
 import android.view.View
 import android.widget.ArrayAdapter
@@ -11,13 +12,19 @@ import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import androidx.lifecycle.lifecycleScope
 import com.google.android.material.switchmaterial.SwitchMaterial
 import dev.schrammel.personal_running_tracker.BuildConfig
+import dev.schrammel.personal_running_tracker.data.AppDatabase
 import dev.schrammel.personal_running_tracker.data.BackupManager
+import dev.schrammel.personal_running_tracker.data.GearEntity
 import dev.schrammel.personal_running_tracker.settings.TrackingPreferences
 import dev.schrammel.personal_running_tracker.settings.DistanceUnit
 import dev.schrammel.personal_running_tracker.settings.PaceUnit
 import dev.schrammel.personal_running_tracker.settings.SpeedDisplayMode
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.Locale
 
 /**
@@ -33,6 +40,7 @@ class SettingsActivity : AppLockActivity() {
     private lateinit var scrollView: ScrollView
     private var currentSectionContent: LinearLayout? = null
     private var lastBackupView: TextView? = null
+    private val db by lazy { AppDatabase.getInstance(applicationContext as Application) }
     private data class SettingsSection(
         val title: String,
         val root: LinearLayout,
@@ -297,6 +305,28 @@ class SettingsActivity : AppLockActivity() {
         slider("Spoken distance interval", 0.5, 10.0, 0.5, { prefs.voiceCueDistanceKm.toDouble() },
             { prefs.voiceCueDistanceKm = it.toFloat() }, "km", 1.0,
             "How often spoken distance, elapsed time and average pace announcements play during a run.")
+
+        section("Gear & shoes")
+        text("Gear name", { prefs.gearName }, { prefs.gearName = it },
+            "Name of the shoe or gear (e.g. Nike Pegasus 40, Hoka Clifton 9).")
+        actionButton("Add gear") {
+            val name = prefs.gearName.trim()
+            if (name.isBlank()) {
+                Toast.makeText(this@SettingsActivity, "Enter a gear name first", Toast.LENGTH_SHORT).show()
+                return@actionButton
+            }
+            val retire = prefs.gearRetireDistanceMeters
+            lifecycleScope.launch {
+                withContext(Dispatchers.IO) {
+                    db.gearDao().insert(GearEntity(name = name, retireAtMeters = retire.toDouble(), retired = false, createdAt = System.currentTimeMillis()))
+                }
+                prefs.gearName = ""
+                rebuild()
+                Toast.makeText(this@SettingsActivity, "Gear added: $name", Toast.LENGTH_SHORT).show()
+            }
+        }
+        text("Retire after (meters)", { prefs.gearRetireDistanceMeters.toString() }, { prefs.gearRetireDistanceMeters = it.toInt() },
+            "After this many meters the gear will be considered retired. Default 800000 m.")
 
         section("Interval workout")
         slider("Default work interval", 15.0, 600.0, 5.0, { prefs.intervalWorkSeconds.toDouble() },

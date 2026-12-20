@@ -31,6 +31,7 @@ data class RunEntity(
     val createdAt: Long,
     val modifiedAt: Long,
     val feelRating: Int? = null,
+    val gearId: Long? = null,
 )
 
 fun RunEntity.toRecord(): RunRecord = RunRecord(

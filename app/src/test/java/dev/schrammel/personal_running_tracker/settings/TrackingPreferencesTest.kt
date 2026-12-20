@@ -322,4 +322,19 @@ class TrackingPreferencesTest {
         prefs.intervalRepeats = 99
         assertEquals(30, prefs.intervalRepeats)
     }
+
+    @Test
+    fun `gear name and retire distance are clamped to safe ranges`() {
+        // default values
+        assertEquals("", prefs.gearName)
+        assertEquals(800_000, prefs.gearRetireDistanceMeters)
+        // below floor → clamped to 50_000
+        prefs.gearName = "Nike Pegasus 40"
+        prefs.gearRetireDistanceMeters = 10
+        assertEquals("Nike Pegasus 40", prefs.gearName)
+        assertEquals(50_000, prefs.gearRetireDistanceMeters)
+        // above ceiling → clamped to 3_000_000
+        prefs.gearRetireDistanceMeters = 4_500_000
+        assertEquals(3_000_000, prefs.gearRetireDistanceMeters)
+    }
 }

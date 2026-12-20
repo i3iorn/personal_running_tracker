@@ -187,6 +187,13 @@ class RunDetailActivity : AppLockActivity() {
                     text = it.feelRating?.let { rating -> "Run feel: $rating/5" }.orEmpty()
                     visibility = if (it.feelRating == null) android.view.View.GONE else android.view.View.VISIBLE
                 }
+                val gearName = withContext(Dispatchers.IO) {
+                    it.gearId?.let { gearId -> db.gearDao().getById(gearId)?.name }
+                }
+                findViewById<TextView>(R.id.runGearText).apply {
+                    text = gearName?.let { gearLabel -> "Gear: $gearLabel" }.orEmpty()
+                    visibility = if (gearName == null) android.view.View.GONE else android.view.View.VISIBLE
+                }
                 val weather = listOfNotNull(
                     it.startWeatherSummary?.let { summary -> "Start: $summary" },
                     it.endWeatherSummary?.let { summary -> "Finish: $summary" },
@@ -496,7 +503,7 @@ class RunDetailActivity : AppLockActivity() {
     }
 
     private fun showMoreDialog(db: AppDatabase, runId: Long) {
-        val actions = arrayOf("Rename run", "Change activity type", "Set feel rating", "Share GPX", "Delete run")
+        val actions = arrayOf("Rename run", "Change activity type", "Set feel rating", "Assign gear", "Share GPX", "Delete run")
         androidx.appcompat.app.AlertDialog.Builder(this)
             .setTitle("Run actions")
             .setItems(actions) { _, which ->
@@ -504,12 +511,51 @@ class RunDetailActivity : AppLockActivity() {
                     0 -> renameRun(db, runId)
                     1 -> changeRunActivityType(db, runId)
                     2 -> editRunFeel(db, runId)
-                    3 -> shareGpx(db, runId)
-                    4 -> confirmDeleteRun(db, runId)
+                    3 -> assignGear(db, runId)
+                    4 -> shareGpx(db, runId)
+                    5 -> confirmDeleteRun(db, runId)
                 }
             }
             .setNegativeButton("Cancel", null)
             .show()
+    }
+
+    private fun assignGear(db: AppDatabase, runId: Long) {
+        lifecycleScope.launch {
+            val run = withContext(Dispatchers.IO) { db.runDao().getRunById(runId) } ?: return@launch
+            val gear = withContext(Dispatchers.IO) { db.gearDao().getAll() }
+            if (gear.isEmpty()) {
+                android.widget.Toast.makeText(
+                    this@RunDetailActivity,
+                    "Add a shoe or gear item in Settings first",
+                    android.widget.Toast.LENGTH_SHORT,
+                ).show()
+                return@launch
+            }
+            val labels = arrayOf("No gear") + gear.map { if (it.retired) "${it.name} (retired)" else it.name }
+            val ids = listOf<Long?>(null) + gear.map { it.id }
+            val checked = ids.indexOf(run.gearId).coerceAtLeast(0)
+            androidx.appcompat.app.AlertDialog.Builder(this@RunDetailActivity)
+                .setTitle("Assign gear")
+                .setSingleChoiceItems(labels, checked) { dialog, which ->
+                    val gearId = ids[which]
+                    lifecycleScope.launch {
+                        withContext(Dispatchers.IO) {
+                            db.runDao().updateRun(
+                                run.copy(gearId = gearId, modifiedAt = System.currentTimeMillis())
+                            )
+                        }
+                        val name = gearId?.let { id -> gear.firstOrNull { it.id == id }?.name }
+                        findViewById<TextView>(R.id.runGearText).apply {
+                            text = name?.let { gearLabel -> "Gear: $gearLabel" }.orEmpty()
+                            visibility = if (name == null) android.view.View.GONE else android.view.View.VISIBLE
+                        }
+                    }
+                    dialog.dismiss()
+                }
+                .setNegativeButton("Cancel", null)
+                .show()
+        }
     }
 
     private fun renameRun(db: AppDatabase, runId: Long) {
