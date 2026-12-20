@@ -58,8 +58,8 @@ android {
         applicationId = "dev.schrammel.personal_running_tracker"
         minSdk = 33
         targetSdk = 35
-        versionCode = 11
-        versionName = "0.3.0"
+        versionCode = 12
+        versionName = "0.4.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
