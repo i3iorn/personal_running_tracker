@@ -73,7 +73,8 @@
                 android:textColor="@color/rt_on_surface"
                 android:textSize="52sp"
                 android:textStyle="bold"
-                android:fontFamily="monospace" />
+                android:fontFamily="monospace"
+                android:fontFeatureSettings="tnum" />
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -249,6 +250,16 @@
                 android:minWidth="0dp"
                 android:text="Change" />
         </LinearLayout>
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/intervalButton"
+            style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:minWidth="0dp"
+            android:textSize="13sp"
+            android:text="Interval workout" />
 
         <LinearLayout
             android:layout_width="match_parent"
@@ -462,7 +473,65 @@
             android:visibility="gone" />
     </LinearLayout>
 
+    <!-- Live run strip: current lap, cadence and active target/goal progress. -->
     <LinearLayout
+        android:id="@+id/liveRunPanel"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:paddingStart="16dp"
+        android:paddingEnd="16dp"
+        android:layout_marginTop="8dp"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/liveLapText"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1.2"
+            android:text="Lap —"
+            android:textColor="@color/rt_on_surface_variant"
+            android:textSize="13sp"
+            android:fontFeatureSettings="tnum" />
+
+        <TextView
+            android:id="@+id/liveCadenceText"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="0.8"
+            android:gravity="center"
+            android:text="— spm"
+            android:textColor="@color/rt_on_surface_variant"
+            android:textSize="13sp"
+            android:fontFeatureSettings="tnum" />
+
+        <TextView
+            android:id="@+id/liveTargetText"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1.4"
+            android:gravity="end"
+            android:text=""
+            android:maxLines="1"
+            android:ellipsize="end"
+            android:textColor="@color/rt_primary"
+            android:textSize="13sp"
+            android:fontFeatureSettings="tnum" />
+    </LinearLayout>
+
+    <org.maplibre.android.maps.MapView
+        android:id="@+id/liveMapView"
+        android:layout_width="match_parent"
+        android:layout_height="180dp"
+        android:layout_marginStart="16dp"
+        android:layout_marginEnd="16dp"
+        android:layout_marginTop="8dp"
+        android:visibility="gone"
+        android:contentDescription="Live route map" />
+
+    <LinearLayout
+        android:id="@+id/historyHeaderRow"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="horizontal"
@@ -625,7 +694,8 @@
                 android:insetTop="0dp"
                 android:insetBottom="0dp"
                 android:textSize="14sp"
-                android:text="Mark" />
+                android:text="Marker"
+                android:contentDescription="Add a marker event without pausing" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/lapButton"

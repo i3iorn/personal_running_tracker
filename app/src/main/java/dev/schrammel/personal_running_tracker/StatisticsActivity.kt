@@ -1,4 +1,5 @@
 package dev.schrammel.personal_running_tracker
+import dev.schrammel.personal_running_tracker.domain.units.fmtUs
 
 import android.app.Application
 import android.content.Intent
@@ -14,7 +15,11 @@ import dev.schrammel.personal_running_tracker.data.toObservation
 import dev.schrammel.personal_running_tracker.domain.split.GpsPoint
 import dev.schrammel.personal_running_tracker.domain.stats.Comparison
 import dev.schrammel.personal_running_tracker.domain.stats.PersonalRecord
+import dev.schrammel.personal_running_tracker.domain.stats.RacePredictor
+import dev.schrammel.personal_running_tracker.domain.stats.RacePrediction
 import dev.schrammel.personal_running_tracker.domain.stats.StatisticsEngine
+import dev.schrammel.personal_running_tracker.domain.stats.StreakCalculator
+import dev.schrammel.personal_running_tracker.domain.stats.StreakSummary
 import dev.schrammel.personal_running_tracker.domain.stats.Totals
 import dev.schrammel.personal_running_tracker.model.TimeRange
 import kotlinx.coroutines.Dispatchers
@@ -98,9 +103,13 @@ class StatisticsActivity : AppLockActivity() {
                     "${goal.period.lowercase()}: ${(dev.schrammel.personal_running_tracker.domain.stats.GoalEngine(goal).progress(allRuns, now).coerceIn(0.0, 1.0) * 100).toInt()}%"
                 }
 
+                val streak = StreakCalculator.compute(allRuns.map { it.startTimestamp }, now)
+                val racePredictions = RacePredictor.predict(allRuns, now, 90)
+
                 ComputedStats(allRuns, totals, comparison,
                     rolling.reversed().map { it.second.toFloat() },
-                    trends, distribution, fitness, paceZoneTotals, (targetProgress + goalProgress).joinToString("\n"))
+                    trends, distribution, fitness, paceZoneTotals, (targetProgress + goalProgress).joinToString("\n"),
+                    streak, racePredictions)
             }
 
             overview.text = formatTotals(computed.totals)
@@ -109,6 +118,16 @@ class StatisticsActivity : AppLockActivity() {
                 dev.schrammel.personal_running_tracker.domain.stats.FitnessFreshnessCalculator.summary(
                     computed.fitness.first, computed.fitness.second, computed.fitness.third) +
                     "\n" + dev.schrammel.personal_running_tracker.domain.stats.FitnessFreshnessCalculator.freshnessTag(computed.fitness.third)
+            findViewById<TextView>(R.id.streakText).text = with(computed.streak) {
+                fmtUs(
+                    "Streak: %d %s (longest %d) · %d active %s in the last 30 days",
+                    currentDays,
+                    if (currentDays == 1) "day" else "days",
+                    longestDays,
+                    activeDaysLast30,
+                    if (activeDaysLast30 == 1) "day" else "days",
+                )
+            }
             findViewById<TextView>(R.id.paceZonesText).text = "Pace zones (time): " +
                 (1..5).joinToString("  ") { "Z$it ${computed.paceZones[it] ?: 0}s" }
             findViewById<TextView>(R.id.targetsGoalsProgressText).text = computed.targetGoalProgress
@@ -122,9 +141,14 @@ class StatisticsActivity : AppLockActivity() {
             findViewById<dev.schrammel.personal_running_tracker.view.BarChartView>(R.id.weeklyPaceChart)
                 .setValues(computed.trends.map { if (it.third > 0) (maxPace - it.third + maxPace * 0.1).toFloat() else 0f })
             findViewById<TextView>(R.id.distributionText).text =
-                computed.distribution.joinToString("\n") { "%-10s %d".format(it.first, it.second) }
+                computed.distribution.joinToString("\n") { fmtUs("%-10s %d", it.first, it.second) }
 
             prText.text = withContext(Dispatchers.IO) { computePersonalRecords(db) }
+            findViewById<TextView>(R.id.racePredictionsText).text =
+                if (computed.racePredictions.isEmpty()) "Race predictions need at least one recent run with 1 km+ distance."
+                else computed.racePredictions.joinToString("\n") {
+                    fmtUs("%-8s %s", it.label, dev.schrammel.personal_running_tracker.domain.units.Units.durationText(it.seconds))
+                }
         }
     }
 
@@ -138,6 +162,8 @@ class StatisticsActivity : AppLockActivity() {
         val fitness: Triple<Long, Long, Long>,
         val paceZones: Map<Int, Long>,
         val targetGoalProgress: String,
+        val streak: StreakSummary,
+        val racePredictions: List<RacePrediction>,
     )
 
     private fun prefs() = dev.schrammel.personal_running_tracker.settings.TrackingPreferences(this)
@@ -188,7 +214,7 @@ class StatisticsActivity : AppLockActivity() {
         if (cache.isNotEmpty()) {
             return targets.mapNotNull { t ->
                 cache.firstOrNull { it.distanceMeters == t }?.let {
-                    "%5.1f km  %d:%02d".format(t / 1000.0, it.bestSeconds / 60, it.bestSeconds % 60)
+                    fmtUs("%5.1f km  %d:%02d", t / 1000.0, it.bestSeconds / 60, it.bestSeconds % 60)
                 }
             }.joinToString("\n")
         }
@@ -217,14 +243,14 @@ class StatisticsActivity : AppLockActivity() {
         }
         if (best.isEmpty()) return "No GPS data yet"
         return targets.mapNotNull { t ->
-            best[t]?.let { "%5.1f km  %d:%02d".format(t / 1000.0, it.bestSeconds / 60, it.bestSeconds % 60) }
+            best[t]?.let { fmtUs("%5.1f km  %d:%02d", t / 1000.0, it.bestSeconds / 60, it.bestSeconds % 60) }
         }.joinToString("\n")
     }
 
     private fun formatTotals(t: Totals): String {
         val prefs = dev.schrammel.personal_running_tracker.settings.TrackingPreferences(this)
         val units = dev.schrammel.personal_running_tracker.domain.units.Units
-        fun dist(m: Double) = "%.2f %s".format(units.distance(m, prefs.distanceUnit.name), units.distanceLabel(prefs.distanceUnit.name))
+        fun dist(m: Double) = fmtUs("%.2f %s", units.distance(m, prefs.distanceUnit.name), units.distanceLabel(prefs.distanceUnit.name))
         fun hms(s: Long) = units.durationText(s)
         // Primary speed/pace metric respects the user's PACE/SPEED display setting.
         val primaryLabel = units.primaryMetricLabel(prefs.speedDisplayMode.name)
@@ -233,40 +259,40 @@ class StatisticsActivity : AppLockActivity() {
             t.averagePaceSecondsPerKm / 1000.0,
             prefs.speedDisplayMode.name, prefs.paceUnit.name, prefs.distanceUnit.name)
         return buildString {
-            append("Runs:            %d\n".format(t.runCount))
-            append("Distance:        %s\n".format(dist(t.totalDistanceMeters)))
-            append("Time:            %s\n".format(hms(t.totalElapsedSeconds)))
-            append("Moving:          %s\n".format(hms(t.totalMovingSeconds)))
-            append("Avg distance:    %s\n".format(dist(t.averageDistanceMeters)))
-            append("Avg %-12s %s\n".format("$primaryLabel:", avgPrimary))
-            append("Longest run:     %s\n".format(dist(t.longestRunMeters)))
+            append(fmtUs("Runs:            %d\n", t.runCount))
+            append(fmtUs("Distance:        %s\n", dist(t.totalDistanceMeters)))
+            append(fmtUs("Time:            %s\n", hms(t.totalElapsedSeconds)))
+            append(fmtUs("Moving:          %s\n", hms(t.totalMovingSeconds)))
+            append(fmtUs("Avg distance:    %s\n", dist(t.averageDistanceMeters)))
+            append(fmtUs("Avg %-12s %s\n", "$primaryLabel:", avgPrimary))
+            append(fmtUs("Longest run:     %s\n", dist(t.longestRunMeters)))
             t.fastestRunPaceSecondsPerKm?.let { spk ->
                 val secPerMeter = spk / 1000.0
                 val fastestSpeed = if (secPerMeter > 0) 1.0 / secPerMeter else 0.0
-                append("Fastest run:     %s\n".format(
+                append(fmtUs("Fastest run:     %s\n", 
                     units.speedOrPaceText(
                         fastestSpeed, secPerMeter,
                         prefs.speedDisplayMode.name, prefs.paceUnit.name, prefs.distanceUnit.name)))
             }
-            append("Avg weekly:      %s\n".format(dist(t.averageWeeklyDistanceMeters)))
-            append("Avg monthly:     %s".format(dist(t.averageMonthlyDistanceMeters)))
+            append(fmtUs("Avg weekly:      %s\n", dist(t.averageWeeklyDistanceMeters)))
+            append(fmtUs("Avg monthly:     %s", dist(t.averageMonthlyDistanceMeters)))
         }
     }
 
     private fun formatComparison(c: Comparison): String {
-        fun pct(v: Double?): String = if (v == null) "n/a" else "%+.1f%%".format(v)
+        fun pct(v: Double?): String = if (v == null) "n/a" else fmtUs("%+.1f%%", v)
         val prefs = dev.schrammel.personal_running_tracker.settings.TrackingPreferences(this)
         val displayMode = prefs.speedDisplayMode.name
         return buildString {
             append("vs previous period\n")
-            append("Distance: %+.1f km (%s)\n".format(c.absoluteDeltaDistanceMeters / 1000.0, pct(c.percentDeltaDistance)))
-            append("Runs:     %+d (%s)\n".format(c.absoluteDeltaRuns, pct(c.percentDeltaRuns)))
-            append("Time:     %+.0f min (%s)\n".format(c.absoluteDeltaSeconds / 60.0, pct(c.percentDeltaSeconds)))
+            append(fmtUs("Distance: %+.1f km (%s)\n", c.absoluteDeltaDistanceMeters / 1000.0, pct(c.percentDeltaDistance)))
+            append(fmtUs("Runs:     %+d (%s)\n", c.absoluteDeltaRuns, pct(c.percentDeltaRuns)))
+            append(fmtUs("Time:     %+.0f min (%s)\n", c.absoluteDeltaSeconds / 60.0, pct(c.percentDeltaSeconds)))
             // Show only the primary metric delta the user prefers (PACE or SPEED).
             if (displayMode == "SPEED") {
-                c.percentDeltaSpeed?.let { append("Speed:    %s\n".format(pct(it))) }
+                c.percentDeltaSpeed?.let { append(fmtUs("Speed:    %s\n", pct(it))) }
             } else {
-                c.percentDeltaPace?.let { append("Pace:     %s (negative = faster)".format(pct(it))) }
+                c.percentDeltaPace?.let { append(fmtUs("Pace:     %s (negative = faster)", pct(it))) }
             }
         }
     }

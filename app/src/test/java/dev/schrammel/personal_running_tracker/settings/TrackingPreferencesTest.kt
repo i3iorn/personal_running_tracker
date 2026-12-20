@@ -274,4 +274,52 @@ class TrackingPreferencesTest {
         prefs.lastBackupTimestampMs = 12345L
         assertEquals(12345L, prefs.lastBackupTimestampMs)
     }
+
+    @Test
+    fun `voice cues default off and interval clamps`() {
+        assertEquals(false, prefs.voiceCuesEnabled)
+        prefs.voiceCuesEnabled = true
+        assertTrue(prefs.voiceCuesEnabled)
+        prefs.voiceCuesEnabled = false
+
+        assertEquals(1.0f, prefs.voiceCueDistanceKm, 0.01f)
+        prefs.voiceCueDistanceKm = 0.1f
+        assertEquals(0.5f, prefs.voiceCueDistanceKm, 0.01f)
+        prefs.voiceCueDistanceKm = 20f
+        assertEquals(10.0f, prefs.voiceCueDistanceKm, 0.01f)
+        prefs.voiceCueDistanceKm = 2.5f
+        assertEquals(2.5f, prefs.voiceCueDistanceKm, 0.01f)
+    }
+
+    @Test
+    fun `expert settings default hidden and round trip`() {
+        assertEquals(false, prefs.showExpertSettings)
+        prefs.showExpertSettings = true
+        assertTrue(prefs.showExpertSettings)
+    }
+
+    @Test
+    fun `resetAll restores defaults`() {
+        prefs.distanceUnit = DistanceUnit.MILES
+        prefs.voiceCuesEnabled = true
+        prefs.autoPauseEnabled = false
+        prefs.resetAll()
+        assertEquals(DistanceUnit.KILOMETERS, prefs.distanceUnit)
+        assertEquals(false, prefs.voiceCuesEnabled)
+        assertTrue(prefs.autoPauseEnabled)
+        assertEquals("Balanced", prefs.trackingProfile)
+    }
+
+    @Test
+    fun `interval workout prefs clamp`() {
+        assertEquals(60, prefs.intervalWorkSeconds)
+        assertEquals(30, prefs.intervalRestSeconds)
+        assertEquals(8, prefs.intervalRepeats)
+        prefs.intervalWorkSeconds = 5
+        assertEquals(15, prefs.intervalWorkSeconds)
+        prefs.intervalRestSeconds = 999
+        assertEquals(300, prefs.intervalRestSeconds)
+        prefs.intervalRepeats = 99
+        assertEquals(30, prefs.intervalRepeats)
+    }
 }

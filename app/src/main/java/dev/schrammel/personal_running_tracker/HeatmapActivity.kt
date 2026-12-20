@@ -60,6 +60,7 @@ class HeatmapActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         MapLibre.getInstance(applicationContext)
         setContentView(R.layout.activity_heatmap)
+        findViewById<android.view.View>(R.id.backButton).setOnClickListener { finish() }
 
         mapView = findViewById(R.id.heatmapMapView)
         statusText = findViewById(R.id.heatmapStatus)

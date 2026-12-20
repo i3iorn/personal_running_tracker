@@ -84,6 +84,7 @@ class OfflineMapsActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         MapLibre.getInstance(applicationContext)
         setContentView(R.layout.activity_offline_maps)
+        findViewById<android.view.View>(R.id.backButton).setOnClickListener { finish() }
 
         offlineManager = OfflineMapManager(this)
 

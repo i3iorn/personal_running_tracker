@@ -45,6 +45,7 @@ class SuggestedRoutesActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_suggested_routes)
+        findViewById<android.view.View>(R.id.backButton).setOnClickListener { finish() }
 
         listView = findViewById(R.id.suggestedRoutesList)
         statusText = findViewById(R.id.suggestionStatus)

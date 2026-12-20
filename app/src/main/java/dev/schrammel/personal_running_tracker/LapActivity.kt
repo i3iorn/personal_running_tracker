@@ -1,4 +1,5 @@
 package dev.schrammel.personal_running_tracker
+import dev.schrammel.personal_running_tracker.domain.units.fmtUs
 
 import android.os.Bundle
 import android.widget.ArrayAdapter
@@ -42,7 +43,7 @@ class LapActivity : AppCompatActivity() {
             for (lap in laps) {
                 val paceStr = if (lap.durationSeconds > 0) {
                     val secPerKm = lap.durationSeconds * 1000.0 / lap.distanceMeters.coerceAtLeast(1.0)
-                    "%d:%02d".format((secPerKm / 60).toInt(), secPerKm.toInt() % 60)
+                    fmtUs("%d:%02d", (secPerKm / 60).toInt(), secPerKm.toInt() % 60)
                 } else "--"
                 val durMin = if (lap.durationSeconds > 0) {
                     "${lap.durationSeconds / 60}m ${lap.durationSeconds % 60}s"
@@ -51,7 +52,7 @@ class LapActivity : AppCompatActivity() {
                 val label = if (lap.isManual) "Manual" else "Auto"
                 lapAdapter.add(
                     "Lap #${lap.lapNumber} · $label\n" +
-                        "${String.format("%.2f", distanceKm)} km · $durMin · $paceStr /km"
+                        "${fmtUs("%.2f", distanceKm)} km · $durMin · $paceStr /km"
                 )
             }
             lapAdapter.notifyDataSetChanged()

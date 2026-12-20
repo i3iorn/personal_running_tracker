@@ -87,6 +87,14 @@
                 android:textSize="14sp" />
 
             <TextView
+                android:id="@+id/streakText"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:textColor="@color/rt_on_surface_variant"
+                android:textSize="14sp" />
+
+            <TextView
                 android:id="@+id/paceZonesText"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -186,6 +194,15 @@
                 android:layout_marginTop="4dp"
                 android:textSize="14sp"
                 android:textColor="@color/rt_on_surface"
+                android:fontFamily="monospace" />
+
+            <TextView
+                android:id="@+id/racePredictionsText"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="16dp"
+                android:textColor="@color/rt_on_surface"
+                android:textSize="14sp"
                 android:fontFamily="monospace" />
         </LinearLayout>
     </ScrollView>

@@ -1,4 +1,8 @@
 package dev.schrammel.personal_running_tracker
+import dev.schrammel.personal_running_tracker.domain.stats.GoalEngine
+import dev.schrammel.personal_running_tracker.domain.stats.TargetTracker
+import dev.schrammel.personal_running_tracker.domain.units.fmtUs
+import dev.schrammel.personal_running_tracker.model.RunRecord
 
 import android.Manifest
 import android.app.ActivityManager
@@ -43,6 +47,18 @@ import dev.schrammel.personal_running_tracker.media.MediaControlsVisibility
 import dev.schrammel.personal_running_tracker.media.MusicController
 import dev.schrammel.personal_running_tracker.settings.TrackingPreferences
 import dev.schrammel.personal_running_tracker.tracking.TrackingService
+import org.maplibre.android.MapLibre
+import org.maplibre.android.camera.CameraUpdateFactory
+import org.maplibre.android.geometry.LatLng
+import org.maplibre.android.maps.MapLibreMap
+import org.maplibre.android.maps.MapView
+import org.maplibre.android.style.layers.LineLayer
+import org.maplibre.android.style.layers.PropertyFactory
+import org.maplibre.android.style.sources.GeoJsonSource
+import org.maplibre.geojson.Feature
+import org.maplibre.geojson.FeatureCollection
+import org.maplibre.geojson.LineString
+import org.maplibre.geojson.Point
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -51,6 +67,10 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 class MainActivity : AppLockActivity() {
+    companion object {
+        private const val LIVE_MAP_STYLE = "https://demotiles.maplibre.org/style.json"
+    }
+
     private lateinit var binding: ActivityMainBinding
     private lateinit var repository: RunRepository
 
@@ -59,6 +79,15 @@ class MainActivity : AppLockActivity() {
     private var pendingBackupFile: File? = null
     private var pendingPhotoPath: String? = null
     private var pendingPhotoRunId: Long = 0L
+    private var liveTargetSummary: String = ""
+    private var liveProgressJob: kotlinx.coroutines.Job? = null
+    private var liveProgressTick: Int = 0
+    private lateinit var liveMapView: MapView
+    private var liveMap: MapLibreMap? = null
+    private var liveTrackSource: GeoJsonSource? = null
+    private var liveMapCentered: Boolean = false
+    private var liveMapLastPointCount: Int = -1
+    private var pendingIntervalStart: Boolean = false
     private lateinit var musicController: MusicController
     private var mediaState = MediaPlaybackState()
 
@@ -154,6 +183,16 @@ class MainActivity : AppLockActivity() {
         binding.shareLocationButton.visibility = if (running) View.VISIBLE else View.GONE
         binding.capturePhotoButton.visibility =
             if (running && prefs.photosDuringRunEnabled) View.VISIBLE else View.GONE
+        binding.liveRunPanel.visibility = if (running) View.VISIBLE else View.GONE
+        binding.liveMapView.visibility = if (running) View.VISIBLE else View.GONE
+        binding.historyHeaderRow.visibility = if (running) View.GONE else View.VISIBLE
+        binding.runHistoryList.visibility = if (running) View.GONE else View.VISIBLE
+        if (running) {
+            binding.emptyHistoryText.visibility = View.GONE
+        } else if (::repository.isInitialized) {
+            binding.emptyHistoryText.visibility =
+                if (displayedRuns.isEmpty()) View.VISIBLE else View.GONE
+        }
         updateMediaVisibility()
     }
 
@@ -221,6 +260,26 @@ class MainActivity : AppLockActivity() {
                 units.speedLabel(prefs.distanceUnit.name))
         }
         binding.accuracyText.text = if (accuracy != null) dev.schrammel.personal_running_tracker.domain.units.Units.formatLocale("± %.0f m", accuracy) else "± -- m"
+        binding.accuracyText.setTextColor(
+            when {
+                accuracy == null -> ContextCompat.getColor(this@MainActivity, R.color.rt_on_surface_variant)
+                accuracy <= prefs.ratingGoodMeters -> ContextCompat.getColor(this@MainActivity, R.color.rt_accent_green)
+                accuracy <= prefs.ratingFairMeters -> ContextCompat.getColor(this@MainActivity, R.color.rt_accent_amber)
+                else -> ContextCompat.getColor(this@MainActivity, R.color.rt_accent_red)
+            }
+        )
+        // Live run strip: current lap split-style summary + cadence + target/goal hint.
+        binding.liveLapText.text = fmtUs(
+            "Lap %d · %.2f %s · %s",
+            svc.currentLapNumber(),
+            units.distance(svc.currentLapDistanceMeters(), prefs.distanceUnit.name),
+            units.distanceLabel(prefs.distanceUnit.name),
+            formatElapsed(svc.currentLapElapsedMs()),
+        )
+        binding.liveCadenceText.text = svc.currentCadenceSpm()?.let { "$it spm" } ?: "— spm"
+        binding.liveTargetText.text = liveTargetSummary
+        liveProgressTick++
+        if (liveProgressTick % 4 == 0) refreshLiveTargets(svc)
         // Ultra mode (ultra #1): hide secondary metrics while running
         val ultra = prefs.ultraModeEnabled
         binding.labelPace.visibility = if (ultra) View.GONE else View.VISIBLE
@@ -229,6 +288,9 @@ class MainActivity : AppLockActivity() {
         binding.paceText.visibility = if (ultra) View.GONE else View.VISIBLE
         binding.speedText.visibility = if (ultra) View.GONE else View.VISIBLE
         binding.accuracyText.visibility = if (ultra) View.GONE else View.VISIBLE
+        binding.liveRunPanel.visibility = if (ultra) View.GONE else View.VISIBLE
+        binding.liveMapView.visibility = if (ultra) View.GONE else View.VISIBLE
+        if (!ultra) updateLiveMap()
         // Movement state + live battery drain rate (ultra #2, #5)
         val state = svc.currentMovementState()
         val rate = svc.batteryRatePerHour()
@@ -236,6 +298,7 @@ class MainActivity : AppLockActivity() {
             append("Tracking")
             state?.let { append(" • $it") }
             rate?.let { append(" • −$it%/h") }
+            svc.currentIntervalStatus()?.let { append(" • $it") }
         }
     }
 
@@ -246,6 +309,90 @@ class MainActivity : AppLockActivity() {
         binding.paceText.visibility = View.VISIBLE
         binding.speedText.visibility = View.VISIBLE
         binding.accuracyText.visibility = View.VISIBLE
+        binding.accuracyText.setTextColor(ContextCompat.getColor(this@MainActivity, R.color.rt_on_surface_variant))
+        binding.liveMapView.visibility = View.GONE
+        liveTargetSummary = ""
+        liveProgressTick = 0
+    }
+
+    /** Updates the live map polyline from the service's in-memory GPS track. */
+    private fun updateLiveMap() {
+        val source = liveTrackSource ?: return
+        val points = trackingService?.currentTrackSnapshot().orEmpty()
+        if (points.size < 2) return
+        if (points.size == liveMapLastPointCount) return
+        liveMapLastPointCount = points.size
+        val step = (points.size / 600).coerceAtLeast(1)
+        val sampled = if (step > 1) {
+            points.filterIndexed { index, _ -> index % step == 0 || index == points.lastIndex }
+        } else points
+        val lngLats = sampled.map { Point.fromLngLat(it.second, it.first) }
+        source.setGeoJson(
+            FeatureCollection.fromFeatures(listOf(Feature.fromGeometry(LineString.fromLngLats(lngLats))))
+        )
+        if (!liveMapCentered) {
+            liveMapCentered = true
+            val last = points.last()
+            liveMap?.animateCamera(
+                CameraUpdateFactory.newLatLngZoom(LatLng(last.first, last.second), 15.0),
+                400,
+            )
+        }
+    }
+
+    /** Loads the nearest active target/goal and shows a compact live progress hint. */
+    private fun refreshLiveTargets(svc: TrackingService) {
+        if (liveProgressJob?.isActive == true) return
+        val db = AppDatabase.getInstance(applicationContext as Application)
+        liveProgressJob = lifecycleScope.launch {
+            val summary = withContext(Dispatchers.IO) {
+                runCatching {
+                    val now = System.currentTimeMillis()
+                    val elapsed = svc.currentElapsedMs()
+                    val distance = svc.currentDistanceMeters()
+                    val elapsedSec = elapsed / 1000L
+                    val synthetic = RunRecord(
+                        id = -1L,
+                        startTimestamp = now - elapsed,
+                        endTimestamp = now,
+                        elapsedDurationSeconds = elapsedSec,
+                        movingDurationSeconds = elapsedSec,
+                        pausedDurationSeconds = 0L,
+                        distanceMeters = distance,
+                        originalDistanceMeters = distance,
+                        averagePaceSecondsPerMeter = if (distance > 0.0) elapsed / 1000.0 / distance else 0.0,
+                        averageSpeedMetersPerSecond = if (elapsed > 0L) distance / (elapsed / 1000.0) else 0.0,
+                        elevationGainMeters = 0.0,
+                        elevationLossMeters = 0.0,
+                        stepCount = 0L,
+                        trackingProfile = "",
+                        trackingAlgorithmVersion = "",
+                        activityType = svc.currentActivityType(),
+                        createdAt = now,
+                        modifiedAt = now,
+                    )
+                    val runs = db.runDao().getAllRuns().map { it.toRecord() } + synthetic
+                    val parts = mutableListOf<String>()
+                    db.targetDao().getAll()
+                        .filter { !it.completed && it.periodEndMs > now }
+                        .minByOrNull { it.periodEndMs }
+                        ?.let { target ->
+                            val pct = (TargetTracker(target).progress(runs, now) * 100).toInt().coerceIn(0, 100)
+                            parts += "${target.kind.lowercase().replaceFirstChar { it.uppercase() }} $pct%"
+                        }
+                    db.goalDao().getAll()
+                        .filter { !it.completed }
+                        .minByOrNull { it.endMs }
+                        ?.let { goal ->
+                            val pct = (GoalEngine(goal).progress(runs, now) * 100).toInt().coerceIn(0, 100)
+                            parts += "${goal.period.lowercase().replaceFirstChar { it.uppercase() }} $pct%"
+                        }
+                    parts.joinToString(" · ")
+                }.getOrDefault("")
+            }
+            liveTargetSummary = summary
+            binding.liveTargetText.text = summary
+        }
     }
 
     private val serviceConnection = object : ServiceConnection {
@@ -274,20 +421,96 @@ class MainActivity : AppLockActivity() {
         if (isGranted) {
             actuallyStartRun()
         } else {
+            pendingIntervalStart = false
             binding.statusText.text = "Location permission required"
+            showLocationPermissionRationale()
         }
     }
 
     private val activityRecognitionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
-        if (granted) actuallyStartRun() else binding.statusText.text = "Activity recognition permission required for indoor tracking"
+        if (granted) actuallyStartRun() else {
+            pendingIntervalStart = false
+            binding.statusText.text = "Activity recognition permission required for indoor tracking"
+            showActivityRecognitionRationale()
+        }
+    }
+
+    private fun showLocationPermissionRationale() {
+        val canAskAgain = shouldShowRequestPermissionRationale(Manifest.permission.ACCESS_FINE_LOCATION)
+        val builder = AlertDialog.Builder(this)
+            .setTitle("Location is needed for outdoor runs")
+            .setMessage(
+                "Tracking uses GPS only while a run is active. Routes and history stay on this device, " +
+                    "and recording works offline. If permission is permanently denied, enable Location " +
+                    "for Personal Running Tracker in Android app settings."
+            )
+        if (canAskAgain) {
+            builder.setPositiveButton("Grant") { _, _ ->
+                locationPermissionLauncher.launch(Manifest.permission.ACCESS_FINE_LOCATION)
+            }
+        } else {
+            builder.setPositiveButton("Open settings") { _, _ ->
+                startActivity(
+                    Intent(
+                        android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        android.net.Uri.parse("package:$packageName"),
+                    )
+                )
+            }
+        }
+        builder.setNegativeButton("Not now", null).show()
+    }
+
+    private fun showActivityRecognitionRationale() {
+        val canAskAgain = shouldShowRequestPermissionRationale(Manifest.permission.ACTIVITY_RECOGNITION)
+        val builder = AlertDialog.Builder(this)
+            .setTitle("Step tracking permission needed")
+            .setMessage(
+                "Indoor and stopwatch activities count steps with the phone's motion sensor. " +
+                    "Step counts are stored only with the local run history."
+            )
+        if (canAskAgain) {
+            builder.setPositiveButton("Grant") { _, _ ->
+                activityRecognitionLauncher.launch(Manifest.permission.ACTIVITY_RECOGNITION)
+            }
+        } else {
+            builder.setPositiveButton("Open settings") { _, _ ->
+                startActivity(
+                    Intent(
+                        android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        android.net.Uri.parse("package:$packageName"),
+                    )
+                )
+            }
+        }
+        builder.setNegativeButton("Not now", null).show()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        MapLibre.getInstance(this)
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        liveMapView = binding.liveMapView
+        liveMapView.onCreate(savedInstanceState)
+        liveMapView.getMapAsync { map ->
+            liveMap = map
+            map.setStyle(LIVE_MAP_STYLE) { style ->
+                val source = GeoJsonSource("live-run-track-source", FeatureCollection.fromFeatures(emptyList()))
+                style.addSource(source)
+                liveTrackSource = source
+                style.addLayer(
+                    LineLayer("live-run-track-layer", "live-run-track-source").withProperties(
+                        PropertyFactory.lineColor("#1B7F5C"),
+                        PropertyFactory.lineWidth(4f),
+                        PropertyFactory.lineJoin("round"),
+                        PropertyFactory.lineCap("round"),
+                    )
+                )
+            }
+        }
         binding.configHeader.setOnClickListener {
             setConfigExpanded(binding.configContent.visibility != View.VISIBLE)
         }
@@ -317,7 +540,8 @@ class MainActivity : AppLockActivity() {
             })
             binding.statusText.text = "Marker recorded"
         }
-        binding.profileButton.setOnClickListener { cycleTrackingProfile() }
+        binding.profileButton.setOnClickListener { showTrackingProfileDialog() }
+        binding.intervalButton.setOnClickListener { showIntervalDialog() }
         binding.settingsButton.setOnClickListener {
             startActivity(android.content.Intent(this, SettingsActivity::class.java))
         }
@@ -402,8 +626,9 @@ class MainActivity : AppLockActivity() {
             .setTitle("Your first run")
             .setMessage(
                 "Tap Start to begin tracking. Android will ask for location permission; " +
-                    "location is recorded only while a run is active. Keep the notification " +
-                    "visible during a run, and tap Finish to save it. Your history stays on this device."
+                    "location is recorded only while a run is active and works offline. " +
+                    "Keep the notification visible during a run, and tap Finish to save it. " +
+                    "Your history stays on this device."
             )
             .setNegativeButton("Later") { _, _ -> prefs.onboardingShown = true }
             .setPositiveButton("Start a run") { _, _ ->
@@ -413,9 +638,20 @@ class MainActivity : AppLockActivity() {
             .show()
     }
 
+    override fun onStart() {
+        super.onStart()
+        liveMapView.onStart()
+    }
+
+    override fun onPause() {
+        liveMapView.onPause()
+        super.onPause()
+    }
+
     override fun onDestroy() {
         uiHandler.removeCallbacks(uiTicker)
         musicController.stop()
+        liveMapView.onDestroy()
         if (bound) {
             unbindService(serviceConnection)
             bound = false
@@ -427,16 +663,24 @@ class MainActivity : AppLockActivity() {
         outState.putString("pending_photo_path", pendingPhotoPath)
         outState.putLong("pending_photo_run_id", pendingPhotoRunId)
         outState.putBoolean("config_expanded", binding.configContent.visibility == View.VISIBLE)
+        liveMapView.onSaveInstanceState(outState)
         super.onSaveInstanceState(outState)
+    }
+
+    override fun onLowMemory() {
+        super.onLowMemory()
+        liveMapView.onLowMemory()
     }
 
     override fun onStop() {
         musicController.stop()
+        liveMapView.onStop()
         super.onStop()
     }
 
     override fun onResume() {
         super.onResume()
+        liveMapView.onResume()
         refreshActiveRouteLabel()
         refreshHistoryFromDatabase()
         val prefs = TrackingPreferences(this)
@@ -727,9 +971,6 @@ class MainActivity : AppLockActivity() {
         // list empty even though the run was committed.
         refreshHistoryFromDatabase()
         binding.filterButton.setOnClickListener { showFilterDialog() }
-        binding.titleText.setOnClickListener {
-            startActivity(android.content.Intent(this, SettingsActivity::class.java))
-        }
     }
 
     private var historyRefreshJob: kotlinx.coroutines.Job? = null
@@ -772,7 +1013,7 @@ class MainActivity : AppLockActivity() {
             HistoryAdapter.Row(
                 runId = run.id,
                 title = name,
-                subtitle = "%s  •  %.2f %s  •  %s".format(
+                subtitle = fmtUs("%s  •  %.2f %s  •  %s", 
                     fmt.format(java.util.Date(run.startTimestamp)),
                     units.distance(run.distanceMeters, prefs.distanceUnit.name),
                     units.distanceLabel(prefs.distanceUnit.name),
@@ -817,15 +1058,25 @@ class MainActivity : AppLockActivity() {
             .show()
     }
 
-    private fun cycleTrackingProfile() {
+    private fun showTrackingProfileDialog() {
         val prefs = TrackingPreferences(this)
-        val next = when (prefs.trackingProfile) {
-            "Saver" -> "Balanced"
-            "Balanced" -> "High Accuracy"
-            else -> "Saver"
-        }
-        prefs.trackingProfile = next
-        binding.profileText.text = "Tracking Profile: $next"
+        val options = arrayOf("Saver", "Balanced", "High Accuracy")
+        val checked = options.indexOf(prefs.trackingProfile).coerceAtLeast(0)
+        AlertDialog.Builder(this)
+            .setTitle("Tracking profile")
+            .setMessage(
+                "Saver: fewer GPS fixes, lowest battery drain.\n" +
+                    "Balanced: adaptive GPS and sensor fusion defaults.\n" +
+                    "High Accuracy: most frequent fixes, highest battery use."
+            )
+            .setSingleChoiceItems(options, checked) { dialog, which ->
+                val selected = options[which]
+                prefs.trackingProfile = selected
+                binding.profileText.text = "Tracking Profile: $selected"
+                dialog.dismiss()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
     }
 
     private fun showActivityTypeDialog() {
@@ -857,6 +1108,16 @@ class MainActivity : AppLockActivity() {
     }
 
     private fun startRun() {
+        pendingIntervalStart = false
+        continueStartRun()
+    }
+
+    private fun startIntervalRun() {
+        pendingIntervalStart = true
+        continueStartRun()
+    }
+
+    private fun continueStartRun() {
         val activityType = TrackingPreferences(this).defaultActivityType
         if (activityType != "OUTDOOR_RUN") {
             if (android.os.Build.VERSION.SDK_INT < 29 ||
@@ -959,15 +1220,67 @@ class MainActivity : AppLockActivity() {
     }
 
     private fun actuallyStartRun() {
-        startService(Intent(this, TrackingService::class.java).apply {
+        liveMapCentered = false
+        liveMapLastPointCount = -1
+        liveTrackSource?.setGeoJson(FeatureCollection.fromFeatures(emptyList()))
+        val startIntent = Intent(this, TrackingService::class.java).apply {
             action = TrackingService.ACTION_START_RUN
-        })
+            if (pendingIntervalStart) putExtra(TrackingService.EXTRA_START_INTERVAL, true)
+        }
+        pendingIntervalStart = false
+        startService(startIntent)
         binding.statusText.text = "Tracking…"
         binding.elapsedText.text = "00:00"
         binding.distanceText.text = "0.0 km"
         binding.paceText.text = "--:-- /km"
         binding.speedText.text = "0.0 km/h"
         binding.accuracyText.text = "-- m"
+    }
+
+    private fun showIntervalDialog() {
+        val prefs = TrackingPreferences(this)
+        val workInput = EditText(this).apply {
+            hint = "Work seconds (15–600)"
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER
+            setText(prefs.intervalWorkSeconds.toString())
+        }
+        val restInput = EditText(this).apply {
+            hint = "Rest seconds (0–300)"
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER
+            setText(prefs.intervalRestSeconds.toString())
+        }
+        val repeatsInput = EditText(this).apply {
+            hint = "Repeats (1–30)"
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER
+            setText(prefs.intervalRepeats.toString())
+        }
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(56, 24, 56, 0)
+            addView(android.widget.TextView(this@MainActivity).apply {
+                text = "Work/rest intervals are announced with beeps and spoken cues. " +
+                    "Pauses pause the interval clock."
+                textSize = 13f
+                setPadding(0, 0, 0, 12)
+            })
+            addView(workInput)
+            addView(restInput)
+            addView(repeatsInput)
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Interval workout")
+            .setView(container)
+            .setPositiveButton("Start") { _, _ ->
+                val work = workInput.text.toString().toIntOrNull() ?: prefs.intervalWorkSeconds
+                val rest = restInput.text.toString().toIntOrNull() ?: prefs.intervalRestSeconds
+                val repeats = repeatsInput.text.toString().toIntOrNull() ?: prefs.intervalRepeats
+                prefs.intervalWorkSeconds = work
+                prefs.intervalRestSeconds = rest
+                prefs.intervalRepeats = repeats
+                startIntervalRun()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
     }
 
     private fun pauseRun() {
@@ -1066,31 +1379,31 @@ class MainActivity : AppLockActivity() {
                 run.averagePaceSecondsPerMeter,
                 prefs.speedDisplayMode.name, prefs.paceUnit.name, prefs.distanceUnit.name)
             val metricsText = buildString {
-                append("Distance: %.2f %s\n".format(
+                append(fmtUs("Distance: %.2f %s\n", 
                     units.distance(run.distanceMeters, prefs.distanceUnit.name),
                     units.distanceLabel(prefs.distanceUnit.name)))
-                append("Duration: %s\n".format(units.durationText(run.elapsedDurationSeconds)))
-                append("Moving: %s\n".format(units.durationText(run.movingDurationSeconds)))
-                append("Paused: %s\n".format(units.durationText(run.pausedDurationSeconds)))
+                append(fmtUs("Duration: %s\n", units.durationText(run.elapsedDurationSeconds)))
+                append(fmtUs("Moving: %s\n", units.durationText(run.movingDurationSeconds)))
+                append(fmtUs("Paused: %s\n", units.durationText(run.pausedDurationSeconds)))
                 // Run/walk breakdown (ultra #5)
                 if (run.runningDurationSeconds > 0 || run.walkingDurationSeconds > 0) {
-                    append("Running: %s\n".format(units.durationText(run.runningDurationSeconds)))
-                    append("Walking: %s\n".format(units.durationText(run.walkingDurationSeconds)))
+                    append(fmtUs("Running: %s\n", units.durationText(run.runningDurationSeconds)))
+                    append(fmtUs("Walking: %s\n", units.durationText(run.walkingDurationSeconds)))
                 }
-                append("Avg %-10s %s\n".format("$primaryLabel:", avgPrimary))
-                append("Steps: %d\n".format(run.stepCount))
+                append(fmtUs("Avg %-10s %s\n", "$primaryLabel:", avgPrimary))
+                append(fmtUs("Steps: %d\n", run.stepCount))
                 if (run.elevationGainMeters > 0 || run.elevationLossMeters > 0) {
-                    append("Elevation: +%.0f m / −%.0f m\n".format(
+                    append(fmtUs("Elevation: +%.0f m / −%.0f m\n", 
                         run.elevationGainMeters, run.elevationLossMeters))
                 }
                 if (diag != null) {
-                    append("\nBattery: %s%% used (start %s%%, end %s%%)\n".format(
+                    append(fmtUs("\nBattery: %s%% used (start %s%%, end %s%%)\n", 
                         diag.batteryConsumedPercent.toString(),
                         diag.batteryStartPercent?.toString() ?: "?",
                         diag.batteryEndPercent?.toString() ?: "?"))
-                    append("GPS fixes: %d, sensor samples: %d\n".format(diag.gpsFixCount, diag.sensorFixCount))
-                    append("Raw GPS vs fused distance: %+.1f m\n".format(diag.fusedVsGpsDeltaMeters))
-                    append("Max GPS error: %.0f m (rating %s/5)".format(
+                    append(fmtUs("GPS fixes: %d, sensor samples: %d\n", diag.gpsFixCount, diag.sensorFixCount))
+                    append(fmtUs("Raw GPS vs fused distance: %+.1f m\n", diag.fusedVsGpsDeltaMeters))
+                    append(fmtUs("Max GPS error: %.0f m (rating %s/5)", 
                         diag.maxAccuracyMeters ?: 0f,
                         diag.accuracyRating?.toString() ?: "?"))
                 }

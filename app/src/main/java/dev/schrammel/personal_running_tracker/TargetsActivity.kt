@@ -1,4 +1,5 @@
 package dev.schrammel.personal_running_tracker
+import dev.schrammel.personal_running_tracker.domain.units.fmtUs
 
 import android.app.Application
 import android.os.Bundle
@@ -107,7 +108,7 @@ class TargetsActivity : AppCompatActivity() {
                 addView(TextView(context).also { it.id = android.R.id.text2; it.textSize = 13f })
             }
             val item = targets[position]; val p = progress[item.id] ?: 0.0
-            row.findViewById<TextView>(android.R.id.text1).text = "${item.kind}: ${"%.1f".format(item.targetValue)}"
+            row.findViewById<TextView>(android.R.id.text1).text = "${item.kind}: ${fmtUs("%.1f", item.targetValue)}"
             row.findViewById<ProgressBar>(android.R.id.progress).progress = (p * 100).toInt()
             row.findViewById<TextView>(android.R.id.text2).text = "${(p * 100).toInt()}% complete • tap to edit, hold to delete"
             return row

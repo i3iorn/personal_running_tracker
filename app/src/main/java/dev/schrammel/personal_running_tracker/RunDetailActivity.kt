@@ -1,4 +1,5 @@
 package dev.schrammel.personal_running_tracker
+import dev.schrammel.personal_running_tracker.domain.units.fmtUs
 
 import android.app.Application
 import android.content.Intent
@@ -29,11 +30,15 @@ import org.maplibre.geojson.Feature
 import org.maplibre.geojson.FeatureCollection
 import org.maplibre.geojson.LineString
 import org.maplibre.geojson.Point
+import dev.schrammel.personal_running_tracker.data.GpxExporter
 import dev.schrammel.personal_running_tracker.data.GpsEntity
+import dev.schrammel.personal_running_tracker.data.RunRepository
+import dev.schrammel.personal_running_tracker.data.toObservation
 import dev.schrammel.personal_running_tracker.domain.route.RouteFingerprint
 import dev.schrammel.personal_running_tracker.domain.route.RouteMatchCandidate
 import dev.schrammel.personal_running_tracker.domain.route.RouteMatcher
 import dev.schrammel.personal_running_tracker.domain.route.RoutePoint
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -88,6 +93,8 @@ class RunDetailActivity : AppLockActivity() {
         splitsText = findViewById(R.id.splitsText)
         splitsText.movementMethod = android.text.method.ScrollingMovementMethod()
         mapView.onCreate(savedInstanceState)
+        findViewById<com.google.android.material.button.MaterialButton>(R.id.backButton)
+            .setOnClickListener { finish() }
         findViewById<com.google.android.material.button.MaterialButton>(R.id.replayButton)
             .setOnClickListener { toggleReplay() }
 
@@ -97,6 +104,8 @@ class RunDetailActivity : AppLockActivity() {
             finish()
             return
         }
+        findViewById<com.google.android.material.button.MaterialButton>(R.id.moreButton)
+            .setOnClickListener { showMoreDialog(db, runId) }
         findViewById<com.google.android.material.button.MaterialButton>(R.id.editRunButton)
             .setOnClickListener { showEditDialog(db, runId) }
 
@@ -152,12 +161,28 @@ class RunDetailActivity : AppLockActivity() {
                     it.averagePaceSecondsPerMeter,
                     prefs.speedDisplayMode.name, prefs.paceUnit.name, prefs.distanceUnit.name)
                 findViewById<TextView>(R.id.detailTitle).text = name
-                statsText.text = String.format(
-                    "%.2f %s  •  %s  •  %s",
-                    units.distance(run.distanceMeters, prefs.distanceUnit.name),
-                    units.distanceLabel(prefs.distanceUnit.name),
-                    units.durationText(it.elapsedDurationSeconds),
-                    avgPrimary)
+                val cadenceText = if (it.stepCount > 0L && it.movingDurationSeconds > 0L) {
+                    val spm = (it.stepCount * 60.0 / it.movingDurationSeconds.toDouble()).toInt()
+                    fmtUs("  •  %d steps (avg %d spm)", it.stepCount, spm)
+                } else if (it.stepCount > 0L) {
+                    fmtUs("  •  %d steps", it.stepCount)
+                } else ""
+                val elevationText = if (it.elevationGainMeters > 0.0 || it.elevationLossMeters > 0.0) {
+                    fmtUs("  •  Elevation +%.0f / −%.0f m", it.elevationGainMeters, it.elevationLossMeters)
+                } else ""
+                statsText.text = buildString {
+                    append(fmtUs(
+                        "%.2f %s  •  %s  •  %s",
+                        units.distance(run.distanceMeters, prefs.distanceUnit.name),
+                        units.distanceLabel(prefs.distanceUnit.name),
+                        units.durationText(it.elapsedDurationSeconds),
+                        avgPrimary,
+                    ))
+                    append("\n")
+                    append(fmtUs("Moving %s", units.durationText(it.movingDurationSeconds)))
+                    append(elevationText)
+                    append(cadenceText)
+                }
                 findViewById<TextView>(R.id.runFeelText).apply {
                     text = it.feelRating?.let { rating -> "Run feel: $rating/5" }.orEmpty()
                     visibility = if (it.feelRating == null) android.view.View.GONE else android.view.View.VISIBLE
@@ -181,7 +206,7 @@ class RunDetailActivity : AppLockActivity() {
                     splits.filterIndexed { i, _ -> (i + 1) % 5 == 0 || i == splits.size - 1 }
                 else splits
                 val splitLines = shown.joinToString("\n") { s ->
-                    "Split %d: %.2f %s in %d:%02d (%.1f %s, %+d m)".format(
+                    fmtUs("Split %d: %.2f %s in %d:%02d (%.1f %s, %+d m)", 
                         s.splitNumber,
                         units.distance(s.distanceMeters, prefs.distanceUnit.name),
                         units.distanceLabel(prefs.distanceUnit.name),
@@ -195,7 +220,7 @@ class RunDetailActivity : AppLockActivity() {
                 if (markers.isEmpty()) splitLines
                 else splitLines + "\n" + markers.joinToString("\n") { m ->
                     val fmt = java.text.SimpleDateFormat("HH:mm", java.util.Locale.US)
-                    "• %s at %s".format(m.label, fmt.format(java.util.Date(m.timestamp)))
+                    fmtUs("• %s at %s", m.label, fmt.format(java.util.Date(m.timestamp)))
                 }
             }
 
@@ -425,7 +450,7 @@ class RunDetailActivity : AppLockActivity() {
             }
             val distanceInput = android.widget.EditText(this@RunDetailActivity).apply {
                 hint = "Distance (km)"
-                setText("%.2f".format(run.distanceMeters / 1000.0))
+                setText(fmtUs("%.2f", run.distanceMeters / 1000.0))
             }
             val notesInput = android.widget.EditText(this@RunDetailActivity).apply {
                 hint = "Notes"
@@ -467,6 +492,174 @@ class RunDetailActivity : AppLockActivity() {
                 }
                 .setNegativeButton("Cancel", null)
                 .show()
+        }
+    }
+
+    private fun showMoreDialog(db: AppDatabase, runId: Long) {
+        val actions = arrayOf("Rename run", "Change activity type", "Set feel rating", "Share GPX", "Delete run")
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("Run actions")
+            .setItems(actions) { _, which ->
+                when (which) {
+                    0 -> renameRun(db, runId)
+                    1 -> changeRunActivityType(db, runId)
+                    2 -> editRunFeel(db, runId)
+                    3 -> shareGpx(db, runId)
+                    4 -> confirmDeleteRun(db, runId)
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun renameRun(db: AppDatabase, runId: Long) {
+        lifecycleScope.launch {
+            val run = withContext(Dispatchers.IO) { db.runDao().getRunById(runId) } ?: return@launch
+            val currentTitle = run.notes.lineSequence().firstOrNull { it.isNotBlank() } ?: ""
+            val input = android.widget.EditText(this@RunDetailActivity).apply {
+                hint = "Run name"
+                setText(currentTitle)
+                setSelection(text.length)
+            }
+            androidx.appcompat.app.AlertDialog.Builder(this@RunDetailActivity)
+                .setTitle("Rename run")
+                .setView(input)
+                .setPositiveButton("Save") { _, _ ->
+                    val newTitle = input.text.toString().trim()
+                    val updatedNotes = replaceRunTitle(run.notes, newTitle)
+                    lifecycleScope.launch {
+                        withContext(Dispatchers.IO) {
+                            db.runDao().updateRun(
+                                run.copy(notes = updatedNotes, modifiedAt = System.currentTimeMillis())
+                            )
+                        }
+                        findViewById<TextView>(R.id.detailTitle).text =
+                            newTitle.ifBlank { "Run ${run.id}" }
+                    }
+                }
+                .setNegativeButton("Cancel", null)
+                .show()
+        }
+    }
+
+    /** Replaces the first (title) line of a run's notes while preserving the rest. */
+    internal fun replaceRunTitle(notes: String, newTitle: String): String {
+        val lines = notes.lines().toMutableList()
+        if (newTitle.isBlank()) {
+            return lines.drop(1).joinToString("\n").trimStart('\n')
+        }
+        if (lines.isEmpty()) return newTitle
+        lines[0] = newTitle
+        return lines.joinToString("\n")
+    }
+
+    private fun changeRunActivityType(db: AppDatabase, runId: Long) {
+        lifecycleScope.launch {
+            val run = withContext(Dispatchers.IO) { db.runDao().getRunById(runId) } ?: return@launch
+            val labels = arrayOf("Outdoor", "Treadmill", "Elliptical", "Weight room", "Stopwatch")
+            val values = arrayOf("OUTDOOR_RUN", "TREADMILL", "ELLIPTICAL", "WEIGHT_ROOM", "STOPWATCH")
+            val checked = values.indexOf(run.activityType).coerceAtLeast(0)
+            androidx.appcompat.app.AlertDialog.Builder(this@RunDetailActivity)
+                .setTitle("Activity type")
+                .setSingleChoiceItems(labels, checked) { dialog, which ->
+                    lifecycleScope.launch {
+                        withContext(Dispatchers.IO) {
+                            db.runDao().updateRun(
+                                run.copy(activityType = values[which], modifiedAt = System.currentTimeMillis())
+                            )
+                        }
+                    }
+                    dialog.dismiss()
+                }
+                .setNegativeButton("Cancel", null)
+                .show()
+        }
+    }
+
+    private fun editRunFeel(db: AppDatabase, runId: Long) {
+        lifecycleScope.launch {
+            val run = withContext(Dispatchers.IO) { db.runDao().getRunById(runId) } ?: return@launch
+            val labels = arrayOf("No rating", "5 — Great", "4", "3", "2", "1 — Rough")
+            val values = arrayOf<Int?>(null, 5, 4, 3, 2, 1)
+            val checked = values.indexOf(run.feelRating).coerceAtLeast(0)
+            androidx.appcompat.app.AlertDialog.Builder(this@RunDetailActivity)
+                .setTitle("Run feel")
+                .setSingleChoiceItems(labels, checked) { dialog, which ->
+                    lifecycleScope.launch {
+                        withContext(Dispatchers.IO) {
+                            db.runDao().updateRun(
+                                run.copy(feelRating = values[which], modifiedAt = System.currentTimeMillis())
+                            )
+                        }
+                        findViewById<TextView>(R.id.runFeelText).apply {
+                            text = values[which]?.let { rating -> "Run feel: $rating/5" }.orEmpty()
+                            visibility = if (values[which] == null) android.view.View.GONE else android.view.View.VISIBLE
+                        }
+                    }
+                    dialog.dismiss()
+                }
+                .setNegativeButton("Cancel", null)
+                .show()
+        }
+    }
+
+    private fun confirmDeleteRun(db: AppDatabase, runId: Long) {
+        androidx.appcompat.app.AlertDialog.Builder(this@RunDetailActivity)
+            .setTitle("Delete run?")
+            .setMessage("This removes the run, route points, splits and photos from this device. It cannot be undone.")
+            .setPositiveButton("Delete") { _, _ -> deleteRun(db, runId) }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun deleteRun(db: AppDatabase, runId: Long) {
+        lifecycleScope.launch {
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    val photos = db.runPhotoDao().getPhotosForRun(runId)
+                    RunRepository(db).deleteRunCascade(runId)
+                    photos.forEach { photo -> runCatching { File(photo.filePath).delete() } }
+                }
+            }
+            finish()
+        }
+    }
+
+    private fun shareGpx(db: AppDatabase, runId: Long) {
+        lifecycleScope.launch {
+            val share = withContext(Dispatchers.IO) {
+                runCatching {
+                    val run = db.runDao().getRunById(runId) ?: return@runCatching null
+                    val gps = db.gpsDao().getGpsForRun(runId).map { it.toObservation() }
+                    val gpx = GpxExporter().toGpx(runId, gps)
+                    val dir = File(cacheDir, "shared").apply { mkdirs() }
+                    val file = File(dir, "run-$runId.gpx")
+                    file.writeText(gpx)
+                    val uri = androidx.core.content.FileProvider.getUriForFile(
+                        this@RunDetailActivity,
+                        "$packageName.fileprovider",
+                        file,
+                    )
+                    val title = run.notes.lineSequence().firstOrNull { it.isNotBlank() } ?: "Run $runId"
+                    uri to title
+                }.getOrNull()
+            }
+            if (share == null) {
+                android.widget.Toast.makeText(
+                    this@RunDetailActivity,
+                    "Could not create GPX file",
+                    android.widget.Toast.LENGTH_SHORT,
+                ).show()
+                return@launch
+            }
+            val (uri, title) = share
+            val send = Intent(Intent.ACTION_SEND).apply {
+                type = "application/gpx+xml"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                putExtra(Intent.EXTRA_SUBJECT, title)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            startActivity(Intent.createChooser(send, "Share GPX"))
         }
     }
 

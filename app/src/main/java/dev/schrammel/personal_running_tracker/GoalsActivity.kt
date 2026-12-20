@@ -1,4 +1,5 @@
 package dev.schrammel.personal_running_tracker
+import dev.schrammel.personal_running_tracker.domain.units.fmtUs
 
 import android.app.Application
 import android.os.Bundle
@@ -94,7 +95,7 @@ class GoalsActivity : AppCompatActivity() {
                 addView(TextView(context).also { it.id = android.R.id.text2; it.textSize = 13f })
             }
             val item = goals[position]; val p = progress[item.id] ?: 0.0
-            row.findViewById<TextView>(android.R.id.text1).text = "${item.period.lowercase().replaceFirstChar { it.uppercase() }} ${item.kind}: ${"%.1f".format(item.targetValue)}"
+            row.findViewById<TextView>(android.R.id.text1).text = "${item.period.lowercase().replaceFirstChar { it.uppercase() }} ${item.kind}: ${fmtUs("%.1f", item.targetValue)}"
             row.findViewById<ProgressBar>(android.R.id.progress).progress = (p * 100).toInt()
             row.findViewById<TextView>(android.R.id.text2).text = "${(p * 100).toInt()}% to goal • tap to edit, hold to delete"
             return row

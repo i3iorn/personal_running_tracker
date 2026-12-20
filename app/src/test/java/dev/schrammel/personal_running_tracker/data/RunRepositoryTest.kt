@@ -71,6 +71,26 @@ class RunRepositoryTest {
     }
 
     @Test
+    fun `deleteRunCascade removes child rows`() = runBlocking {
+        val runId = db.runDao().insertRun(sampleRun())
+        db.gpsDao().insertGps(GpsEntity(
+            runId = runId, timestamp = 1_700_000_000_000L,
+            latitude = 47.0, longitude = 11.0, altitudeMeters = 500.0,
+            horizontalAccuracyMeters = 5f, verticalAccuracyMeters = 0f,
+            speedMetersPerSecond = 3f, bearingDegrees = 0f, provider = "gps", measurementQuality = 1,
+        ))
+        db.splitDao().insertSplits(listOf(
+            SplitEntity(runId = runId, splitNumber = 1, distanceMeters = 1000.0,
+                durationSeconds = 360, averagePaceSecondsPerMeter = 144.0,
+                averageSpeedMetersPerSecond = 2.78, elevationChangeMeters = 0.0),
+        ))
+        repository.deleteRunCascade(runId)
+        assertNull(db.runDao().getRunById(runId))
+        assertEquals(0, db.gpsDao().getGpsForRun(runId).size)
+        assertEquals(0, db.splitDao().getSplitsForRun(runId).size)
+    }
+
+    @Test
     fun `insert and get gps observations for a run`() = runBlocking {
         val runId = db.runDao().insertRun(sampleRun())
 

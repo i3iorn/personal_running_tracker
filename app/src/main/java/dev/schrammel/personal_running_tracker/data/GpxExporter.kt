@@ -1,5 +1,6 @@
 package dev.schrammel.personal_running_tracker.data
 
+import dev.schrammel.personal_running_tracker.domain.units.fmtUs
 import dev.schrammel.personal_running_tracker.model.GpsObservation
 import java.time.Instant
 import java.time.ZoneOffset
@@ -22,7 +23,8 @@ class GpxExporter {
 
         for (obs in gpsObservations.sortedBy { it.timestamp }) {
             lines.add(
-                "      <trkpt lat=\"%.7f\" lon=\"%.7f\"><ele>%.2f</ele><time>%s</time></trkpt>".format(
+                fmtUs(
+                    "      <trkpt lat=\"%.7f\" lon=\"%.7f\"><ele>%.2f</ele><time>%s</time></trkpt>",
                     obs.latitude, obs.longitude, obs.altitudeMeters,
                     utc.format(Instant.ofEpochMilli(obs.timestamp)),
                 )

@@ -27,4 +27,31 @@ interface RunDao {
 
     @Query("DELETE FROM runs WHERE id = :id")
     suspend fun deleteRun(id: Long)
+
+    @Query("DELETE FROM gps_observations WHERE runId = :runId")
+    suspend fun deleteGpsForRun(runId: Long)
+
+    @Query("DELETE FROM laps WHERE runId = :runId")
+    suspend fun deleteLapsForRun(runId: Long)
+
+    @Query("DELETE FROM run_splits WHERE runId = :runId")
+    suspend fun deleteSplitsForRun(runId: Long)
+
+    @Query("DELETE FROM sensor_observations WHERE runId = :runId")
+    suspend fun deleteSensorsForRun(runId: Long)
+
+    @Query("DELETE FROM estimated_positions WHERE runId = :runId")
+    suspend fun deleteEstimatedPositionsForRun(runId: Long)
+
+    @Query("DELETE FROM run_diagnostics WHERE runId = :runId")
+    suspend fun deleteDiagnosticsForRun(runId: Long)
+
+    @Query("DELETE FROM run_events WHERE runId = :runId")
+    suspend fun deleteEventsForRun(runId: Long)
+
+    @Query("DELETE FROM run_photos WHERE runId = :runId")
+    suspend fun deletePhotosForRun(runId: Long)
+
+    @Query("DELETE FROM pr_cache")
+    suspend fun clearPersonalRecordCache()
 }

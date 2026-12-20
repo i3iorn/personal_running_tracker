@@ -14,6 +14,7 @@
     <color name="rt_on_surface">#1A1C1E</color>
     <color name="rt_on_surface_variant">#5A5F63</color>
     <color name="rt_accent_green">#2E7D32</color>
+    <color name="rt_accent_amber">#B26A00</color>
     <color name="rt_accent_red">#C62828</color>
     <color name="ic_launcher_background">#00695C</color>
     <color name="colorBackground">#F4F6F8</color>

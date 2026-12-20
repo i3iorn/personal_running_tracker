@@ -1,6 +1,7 @@
 package dev.schrammel.personal_running_tracker.data
 
 import android.util.Log
+import androidx.room.withTransaction
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -35,6 +36,20 @@ class RunRepository(private val db: AppDatabase) {
     suspend fun getRun(id: Long): RunRecord? = db.runDao().getRunById(id)?.toRecord()
 
     suspend fun deleteRun(id: Long) = db.runDao().deleteRun(id)
+
+    /** Removes a run and all child rows in one transaction. Photo files are deleted by the caller. */
+    suspend fun deleteRunCascade(id: Long) = db.withTransaction {
+        db.runDao().deleteGpsForRun(id)
+        db.runDao().deleteLapsForRun(id)
+        db.runDao().deleteSplitsForRun(id)
+        db.runDao().deleteSensorsForRun(id)
+        db.runDao().deleteEstimatedPositionsForRun(id)
+        db.runDao().deleteDiagnosticsForRun(id)
+        db.runDao().deleteEventsForRun(id)
+        db.runDao().deletePhotosForRun(id)
+        db.runDao().deleteRun(id)
+        db.runDao().clearPersonalRecordCache()
+    }
 
     suspend fun getGpsForRun(runId: Long) = db.gpsDao().getGpsForRun(runId).map { it.toObservation() }
 

@@ -20,6 +20,9 @@ import dev.schrammel.personal_running_tracker.data.RunEvent
 import dev.schrammel.personal_running_tracker.data.RunStateEntity
 import dev.schrammel.personal_running_tracker.data.SplitEntity
 import dev.schrammel.personal_running_tracker.domain.finalizer.RunFinalizer
+import dev.schrammel.personal_running_tracker.domain.cues.VoiceCueFormatter
+import dev.schrammel.personal_running_tracker.domain.units.Units
+import dev.schrammel.personal_running_tracker.domain.workout.IntervalTimer
 import dev.schrammel.personal_running_tracker.domain.split.GpsPoint
 import dev.schrammel.personal_running_tracker.domain.split.SplitCalculator
 import dev.schrammel.personal_running_tracker.domain.route.RouteDeviationChecker
@@ -57,6 +60,7 @@ class TrackingService : Service(), SensorAdapter.Callback {
         const val ACTION_DISCARD_RUN = "action_discard_run"
         const val ACTION_MARK_RUN = "action_mark_run"
         const val ACTION_LAP = "action_lap"
+        const val EXTRA_START_INTERVAL = "extra_start_interval"
         private const val ROUTE_ALERT_NOTIFICATION_ID = 2
     }
 
@@ -120,6 +124,12 @@ class TrackingService : Service(), SensorAdapter.Callback {
     @Volatile private var lastFinishedRunId: Long = 0L
     // Step history for live speed/movement between GPS fixes (indoor walking fix)
     private var stepHistory = ArrayDeque<Pair<Long, Long>>() // (timeMs, cumulativeTotalSteps)
+    private var voiceCuePlayer: VoiceCuePlayer? = null
+    private var nextVoiceCueDistanceMeters: Double = 0.0
+    private var voiceCuesActive: Boolean = false
+    private var intervalTimer: IntervalTimer? = null
+    private var intervalJob: Job? = null
+    private var lastIntervalPhaseKey: String = ""
     private var lastStepCountAtLastFix: Long = 0L
     private var activityType: String = "OUTDOOR_RUN"  // NEW: indoor/outdoor mode
     @Volatile private var startWeatherSummary: String? = null
@@ -130,10 +140,12 @@ class TrackingService : Service(), SensorAdapter.Callback {
     private var nextAutoLapDistanceMeters: Double = 0.0
     private var lapStartTimestamp: Long = 0L
     private var lapStartDistance: Double = 0.0
+    private var lapStartElapsedMs: Long = 0L
     // Followed route (Phase 5): loaded on start, checked per fix
     @Volatile private var routeChecker: RouteDeviationChecker? = null
     @Volatile private var activeRouteName: String = ""
     private var offRouteAlerted: Boolean = false
+    private val liveTrack = mutableListOf<Pair<Double, Double>>()
 
     // Public API for MainActivity to query live state
     fun isRunningFlag(): Boolean = isRunning
@@ -153,6 +165,30 @@ class TrackingService : Service(), SensorAdapter.Callback {
     fun currentAccuracyMeters(): Float? = lastAccuracyMeters
     fun currentCoordinates(): Pair<Double, Double>? =
         lastLat?.let { latitude -> lastLng?.let { longitude -> latitude to longitude } }
+    fun currentTrackSnapshot(): List<Pair<Double, Double>> =
+        synchronized(liveTrack) { liveTrack.toList() }
+
+    /** Current (in-progress) lap number, 1-based. */
+    fun currentActivityType(): String = activityType
+    fun currentLapNumber(): Int = lapCount + 1
+    fun currentLapDistanceMeters(): Double =
+        (currentDistanceMeters() - lapStartDistance).coerceAtLeast(0.0)
+    fun currentLapElapsedMs(): Long =
+        (currentElapsedMs() - lapStartElapsedMs).coerceAtLeast(0L)
+
+    /** Live cadence in steps per minute over the last ~15 s, or null when unavailable. */
+    fun currentCadenceSpm(): Int? {
+        if (!isRunning || isPaused) return null
+        val now = System.currentTimeMillis()
+        val cutoff = now - 15_000L
+        val first = stepHistory.firstOrNull { it.first >= cutoff } ?: return null
+        val last = stepHistory.lastOrNull() ?: return null
+        val dtSec = (last.first - first.first) / 1000.0
+        if (dtSec < 2.0) return null
+        val steps = last.second - first.second
+        if (steps <= 0L) return null
+        return ((steps / dtSec) * 60.0).toInt().coerceIn(0, 300)
+    }
 
     /** Live movement state for the live display: "RUN", "WALK" or null (unknown/stationary). */
     fun currentMovementState(): String? = when {
@@ -252,6 +288,7 @@ class TrackingService : Service(), SensorAdapter.Callback {
                     maybeAutoSwitchToSaver()
                     persistState()
                     flushPendingGps()
+                    updateTrackingNotification()
                 }
             }
         }
@@ -334,6 +371,7 @@ class TrackingService : Service(), SensorAdapter.Callback {
         lapCount = database.lapDao().getLapsForRun(runId).size
         lapStartTimestamp = System.currentTimeMillis()
         lapStartDistance = currentDistanceMeters()
+        lapStartElapsedMs = currentElapsedMs()
         val lapDistance = prefs.autoLapDistanceMeters
         nextAutoLapDistanceMeters = if (lapDistance > 0) {
             (kotlin.math.floor(currentDistanceMeters() / lapDistance) + 1.0) * lapDistance
@@ -342,6 +380,13 @@ class TrackingService : Service(), SensorAdapter.Callback {
             startForegroundIfNeeded()
             startLocationUpdates()
             startSensorUpdates()
+        }
+        runCatching {
+            val restored = database.gpsDao().getGpsForRun(runId)
+            synchronized(liveTrack) {
+                liveTrack.clear()
+                restored.forEach { liveTrack.add(it.latitude to it.longitude) }
+            }
         }
         publishWidgetStatus(force = true)
     }
@@ -389,7 +434,11 @@ class TrackingService : Service(), SensorAdapter.Callback {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         return when (intent?.action) {
-            ACTION_START_RUN -> { activityType = prefs.defaultActivityType; startRun(); START_NOT_STICKY }
+            ACTION_START_RUN -> {
+                activityType = prefs.defaultActivityType
+                startRun(withIntervals = intent.getBooleanExtra(EXTRA_START_INTERVAL, false))
+                START_NOT_STICKY
+            }
             ACTION_PAUSE_RUN -> { pauseRun(); START_NOT_STICKY }
             ACTION_RESUME_RUN -> { resumeRun(); START_NOT_STICKY }
             ACTION_FINISH_RUN -> { finishRun(); START_NOT_STICKY }
@@ -403,7 +452,7 @@ class TrackingService : Service(), SensorAdapter.Callback {
     // (onBind is overridden above to expose LocalBinder)
 
 
-    private fun startRun() {
+    private fun startRun(withIntervals: Boolean = false) {
         if (!isRunning) {
             isRunning = true
             isPaused = false
@@ -426,6 +475,9 @@ class TrackingService : Service(), SensorAdapter.Callback {
             nextAutoLapDistanceMeters = prefs.autoLapDistanceMeters
             lapStartTimestamp = System.currentTimeMillis()
             lapStartDistance = 0.0
+            lapStartElapsedMs = 0L
+            voiceCuesActive = false
+            synchronized(liveTrack) { liveTrack.clear() }
             segmentStartMs = System.currentTimeMillis()
             lastLat = null
             lastLng = null
@@ -452,7 +504,79 @@ class TrackingService : Service(), SensorAdapter.Callback {
         startForegroundIfNeeded()
         startLocationUpdates()
         startSensorUpdates()
+        if (withIntervals && !isPaused) startIntervalWorkout() else if (!withIntervals) clearIntervalWorkout()
         publishWidgetStatus(force = true)
+    }
+
+    private fun startIntervalWorkout() {
+        val workMs = prefs.intervalWorkSeconds * 1000L
+        val restMs = prefs.intervalRestSeconds * 1000L
+        val repeats = prefs.intervalRepeats
+        intervalTimer = IntervalTimer(workMs, restMs, repeats)
+        lastIntervalPhaseKey = ""
+        intervalJob?.cancel()
+        intervalJob = serviceScope.launch {
+            while (true) {
+                delay(500L)
+                if (!isRunning || intervalTimer == null) break
+                updateIntervalProgress()
+            }
+        }
+    }
+
+    private fun clearIntervalWorkout() {
+        intervalJob?.cancel()
+        intervalJob = null
+        intervalTimer = null
+        lastIntervalPhaseKey = ""
+    }
+
+    private fun updateIntervalProgress() {
+        val timer = intervalTimer ?: return
+        if (!isRunning || isPaused) return
+        val elapsed = currentElapsedMs()
+        val phase = timer.phaseAt(elapsed)
+        if (phase.finished) {
+            if (lastIntervalPhaseKey != "done") {
+                lastIntervalPhaseKey = "done"
+                val player = ensureVoiceCuePlayer()
+                player.beep()
+                player.speak("Interval workout complete.")
+            }
+            intervalTimer = null
+            intervalJob?.cancel()
+            intervalJob = null
+            return
+        }
+        val key = "${phase.repetition}:${phase.isWork}"
+        if (key != lastIntervalPhaseKey) {
+            lastIntervalPhaseKey = key
+            val player = ensureVoiceCuePlayer()
+            player.beep()
+            val remainingSeconds = ((phase.endMs - elapsed) / 1000.0).toInt().coerceAtLeast(1)
+            val phaseLabel = if (phase.isWork) "Run" else "Rest"
+            val prefix = if (phase.isWork) "Rep ${phase.repetition} of ${timer.repeats}. " else ""
+            player.speak("$prefix$phaseLabel $remainingSeconds seconds.")
+        }
+    }
+
+    /** Compact live interval status for the run screen, or null when no workout is active. */
+    fun currentIntervalStatus(): String? {
+        val timer = intervalTimer ?: return null
+        if (!isRunning || isPaused) return null
+        val elapsed = currentElapsedMs()
+        val phase = timer.phaseAt(elapsed)
+        if (phase.finished) return "Intervals complete"
+        val remainingSec = ((phase.endMs - elapsed) / 1000.0).toInt().coerceAtLeast(0)
+        val label = if (phase.isWork) "Run" else "Rest"
+        return Units.formatLocale(
+            "Rep %d/%d · %s %d:%02d",
+            phase.repetition,
+            timer.repeats,
+            label,
+            remainingSec / 60,
+            remainingSec % 60,
+        )
     }
 
     /** Loads the saved route selected in RouteActivity, if any, for off-route monitoring. */
@@ -486,29 +610,80 @@ class TrackingService : Service(), SensorAdapter.Callback {
         return pm.isPowerSaveMode
     }
 
-    /** Surface degraded GPS quality on the foreground notification (spec §14). */
-    private fun updateNotificationText(accuracy: Float) {
-        val degraded = accuracy > prefs.degradedGpsThresholdMeters
-        if (degraded == lastNotificationDegraded) return
-        lastNotificationDegraded = degraded
-        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        manager.notify(
-            1,
-            NotificationCompat.Builder(this, "tracking_service_channel")
-                .setContentTitle("Personal Running Tracker")
-                .setContentText(if (degraded) "Tracking — poor GPS, sensor-assisted" else "Tracking")
-                .setSmallIcon(dev.schrammel.personal_running_tracker.R.drawable.ic_runner)
-                .setOngoing(true)
-                .build()
+    /** Builds the persistent foreground notification with live stats and actions. */
+    private fun buildTrackingNotification(): Notification {
+        val distance = currentDistanceMeters()
+        val distanceText = Units.formatLocale(
+            "%.2f %s",
+            Units.distance(distance, prefs.distanceUnit.name),
+            Units.distanceLabel(prefs.distanceUnit.name),
         )
+        val elapsedSeconds = currentElapsedMs() / 1000L
+        val timeText = if (elapsedSeconds < 86_400) {
+            Units.formatLocale("%02d:%02d:%02d", elapsedSeconds / 3600, (elapsedSeconds % 3600) / 60, elapsedSeconds % 60)
+        } else {
+            Units.durationText(elapsedSeconds)
+        }
+        val speed = currentSpeedInfo().first
+        val paceText = if (speed != null && speed > 0.0) {
+            "${Units.paceText(1.0 / speed, prefs.paceUnit.name)} ${Units.paceLabel(prefs.paceUnit.name)}"
+        } else "--"
+        val degraded = (lastAccuracyMeters ?: 0f) > prefs.degradedGpsThresholdMeters
+        val title = when {
+            !isRunning -> "Tracking"
+            isPaused -> "Paused"
+            degraded -> "Tracking — poor GPS"
+            else -> "Tracking"
+        }
+        val text = if (isPaused) {
+            "Paused · $distanceText · $timeText"
+        } else {
+            "$distanceText · $timeText · $paceText"
+        }
+        val openIntent = PendingIntent.getActivity(
+            this,
+            0,
+            Intent(this, dev.schrammel.personal_running_tracker.MainActivity::class.java),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val toggleAction = if (isPaused) ACTION_RESUME_RUN else ACTION_PAUSE_RUN
+        val toggleIntent = PendingIntent.getService(
+            this,
+            1,
+            Intent(this, TrackingService::class.java).setAction(toggleAction),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val lapIntent = PendingIntent.getService(
+            this,
+            2,
+            Intent(this, TrackingService::class.java).setAction(ACTION_LAP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val builder = NotificationCompat.Builder(this, "tracking_service_channel")
+            .setContentTitle(title)
+            .setContentText(text)
+            .setSmallIcon(dev.schrammel.personal_running_tracker.R.drawable.ic_runner)
+            .setOngoing(isRunning)
+            .setOnlyAlertOnce(true)
+            .setContentIntent(openIntent)
+            .addAction(dev.schrammel.personal_running_tracker.R.drawable.ic_runner, if (isPaused) "Resume" else "Pause", toggleIntent)
+        if (isRunning && !isPaused) {
+            builder.addAction(dev.schrammel.personal_running_tracker.R.drawable.ic_runner, "Lap", lapIntent)
+        }
+        return builder.build()
+    }
+
+    /** Publishes live stats to the foreground notification. */
+    private fun updateTrackingNotification(accuracy: Float? = lastAccuracyMeters) {
+        if (!isRunning) return
+        lastAccuracyMeters = accuracy ?: lastAccuracyMeters
+        lastNotificationDegraded = (lastAccuracyMeters ?: 0f) > prefs.degradedGpsThresholdMeters
+        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        manager.notify(1, buildTrackingNotification())
     }
 
     private fun startForegroundIfNeeded() {
-        val notification = NotificationCompat.Builder(this, "tracking_service_channel")
-            .setContentTitle("Personal Running Tracker")
-            .setContentText("Tracking")
-            .setSmallIcon(dev.schrammel.personal_running_tracker.R.drawable.ic_runner)
-            .build()
+        val notification = buildTrackingNotification()
         val serviceType = if (activityType == "OUTDOOR_RUN") {
             android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
         } else if (android.os.Build.VERSION.SDK_INT >= 34) {
@@ -633,6 +808,7 @@ class TrackingService : Service(), SensorAdapter.Callback {
         stepHistory.addLast(now to stepCount)
         while (stepHistory.size > 200) stepHistory.removeFirst()
         checkAutoLap()
+        checkVoiceCue()
     }
 
     override fun onAccelerometerMagnitude(magnitude: Double) {}
@@ -686,6 +862,7 @@ class TrackingService : Service(), SensorAdapter.Callback {
                 )
             )
         }
+        checkVoiceCue()
 
         // Auto-pause: when enabled, stationary periods do not accumulate moving
         // time (spec §10). Run vs walk is classified separately for ultra efforts.
@@ -702,10 +879,14 @@ class TrackingService : Service(), SensorAdapter.Callback {
         }
         // Partial wake lock while actually moving; released when stationary/paused (ultra #13)
         updateWakeLock(moving)
-        if (isRunning) updateNotificationText(accuracy)
+        if (isRunning) updateTrackingNotification(accuracy)
         publishWidgetStatus()
         lastLat = lat
         lastLng = lng
+        synchronized(liveTrack) {
+            liveTrack.add(lat to lng)
+            if (liveTrack.size > 5000) liveTrack.removeAt(0)
+        }
         requestStartWeatherIfEnabled(lat, lng)
         checkRouteDeviation(lat, lng, accuracy)
 
@@ -770,6 +951,55 @@ class TrackingService : Service(), SensorAdapter.Callback {
         }
     }
 
+    private fun ensureVoiceCuePlayer(): VoiceCuePlayer =
+        voiceCuePlayer ?: VoiceCuePlayer(this).also { voiceCuePlayer = it }
+
+    /** Speaks the next distance interval cue when the configured threshold is crossed. */
+    private fun checkVoiceCue() {
+        if (!isRunning || !prefs.voiceCuesEnabled || isPaused) {
+            voiceCuesActive = false
+            return
+        }
+        val interval = (prefs.voiceCueDistanceKm * 1000.0).coerceAtLeast(100.0)
+        val distance = currentDistanceMeters()
+        if (!voiceCuesActive) {
+            voiceCuesActive = true
+            nextVoiceCueDistanceMeters = (kotlin.math.floor(distance / interval) + 1.0) * interval
+            return
+        }
+        if (nextVoiceCueDistanceMeters <= 0.0) {
+            nextVoiceCueDistanceMeters = interval
+        }
+        if (distance < nextVoiceCueDistanceMeters) return
+        val cueDistance = nextVoiceCueDistanceMeters
+        while (nextVoiceCueDistanceMeters <= distance) nextVoiceCueDistanceMeters += interval
+        val elapsed = currentElapsedMs()
+        val pace = if (cueDistance > 0.0) elapsed / 1000.0 / cueDistance else 0.0
+        ensureVoiceCuePlayer().speak(
+            VoiceCueFormatter.distanceCue(
+                cueDistance,
+                elapsed,
+                pace,
+                prefs.distanceUnit.name,
+                prefs.paceUnit.name,
+            )
+        )
+    }
+
+    private fun announceLap(lapNumber: Int, distanceMeters: Double, durationSeconds: Double) {
+        if (!prefs.voiceCuesEnabled) return
+        val player = ensureVoiceCuePlayer()
+        player.beep()
+        player.speak(
+            VoiceCueFormatter.lapCue(
+                lapNumber,
+                distanceMeters,
+                (durationSeconds * 1000.0).toLong(),
+                prefs.distanceUnit.name,
+            )
+        )
+    }
+
     /** Record an auto lap at the current distance/time and advance the lap window. */
     private fun recordAutoLap() {
         val endTimeMs = System.currentTimeMillis()
@@ -794,6 +1024,8 @@ class TrackingService : Service(), SensorAdapter.Callback {
         lapCount = lapNumber
         lapStartTimestamp = endTimeMs
         lapStartDistance = currentDistanceMeters()
+        lapStartElapsedMs = currentElapsedMs()
+        announceLap(lapNumber, distance, durationSec)
     }
 
     /** Record a manual lap (mid-run marker) and advance the lap window. */
@@ -820,6 +1052,8 @@ class TrackingService : Service(), SensorAdapter.Callback {
         lapCount = lapNumber
         lapStartTimestamp = now
         lapStartDistance = currentDistanceMeters()
+        lapStartElapsedMs = currentElapsedMs()
+        announceLap(lapNumber, distance, durationSec)
     }
 
     private fun haversineMeters(lat1: Double, lng1: Double, lat2: Double, lng2: Double): Double {
@@ -897,6 +1131,10 @@ class TrackingService : Service(), SensorAdapter.Callback {
         runStepBase = null // Ignore hardware steps accumulated while tracking is paused.
         stopLocationUpdates()
         stopSensorUpdates()
+        if (prefs.voiceCuesEnabled) {
+            ensureVoiceCuePlayer().speak(VoiceCueFormatter.pauseCue(true))
+        }
+        updateTrackingNotification()
         publishWidgetStatus(force = true)
     }
 
@@ -909,6 +1147,10 @@ class TrackingService : Service(), SensorAdapter.Callback {
         segmentStartMs = System.currentTimeMillis()
         startLocationUpdates()
         startSensorUpdates()
+        if (prefs.voiceCuesEnabled) {
+            ensureVoiceCuePlayer().speak(VoiceCueFormatter.pauseCue(false))
+        }
+        updateTrackingNotification()
         publishWidgetStatus(force = true)
     }
 
@@ -920,6 +1162,11 @@ class TrackingService : Service(), SensorAdapter.Callback {
         val movingMs = accumMovingMs + movingSegmentMs
         val runMs = accumRunMs + runSegmentMs
         val walkMs = accumWalkMs + walkSegmentMs
+        if (prefs.voiceCuesEnabled) {
+            ensureVoiceCuePlayer().speak(
+                VoiceCueFormatter.finishCue(currentDistanceMeters(), elapsedMs, prefs.distanceUnit.name)
+            )
+        }
         isRunning = false
         isPaused = false
         clearRouteState()
@@ -929,6 +1176,7 @@ class TrackingService : Service(), SensorAdapter.Callback {
         stopSensorUpdates()
         val distance = currentDistanceMeters()
         val finishedRunId = runId
+        clearIntervalWorkout()
         val finishedActivityType = activityType
         val finishedTrackingProfile = trackingProfile
         val finishedStepCount = stepCount
@@ -1000,6 +1248,8 @@ class TrackingService : Service(), SensorAdapter.Callback {
         clearRouteState()
         publishWidgetStatus(0L, 0.0, force = true)
         synchronized(pendingGps) { pendingGps.clear() }  // discarded run must not persist queued fixes
+        synchronized(liveTrack) { liveTrack.clear() }
+        clearIntervalWorkout()
         stopLocationUpdates()
         stopSensorUpdates()
         updateWakeLock(false)
@@ -1068,5 +1318,7 @@ class TrackingService : Service(), SensorAdapter.Callback {
         updateWakeLock(false)
         stopLocationUpdates()
         stopSensorUpdates()
+        voiceCuePlayer?.shutdown()
+        voiceCuePlayer = null
     }
 }

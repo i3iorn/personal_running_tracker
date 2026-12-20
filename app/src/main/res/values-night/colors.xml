@@ -9,6 +9,7 @@
     <color name="rt_on_surface">#E6E1E5</color>
     <color name="rt_on_surface_variant">#CAC4D0</color>
     <color name="rt_accent_green">#81C784</color>
+    <color name="rt_accent_amber">#FFB74D</color>
     <color name="rt_accent_red">#EF5350</color>
     <color name="colorBackground">#121212</color>
 </resources>

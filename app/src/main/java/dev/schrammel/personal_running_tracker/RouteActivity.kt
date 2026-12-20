@@ -71,6 +71,7 @@ class RouteActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         MapLibre.getInstance(this)
         setContentView(R.layout.activity_route_drawing)
+        findViewById<android.view.View>(R.id.backButton).setOnClickListener { finish() }
 
         mapView = findViewById(R.id.mapView)
         routeNameInput = findViewById(R.id.routeNameInput)

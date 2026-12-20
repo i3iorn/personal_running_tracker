@@ -420,4 +420,37 @@ class TrackingPreferences(context: Context) {
     var mediaControlsEnabled: Boolean
         get() = prefs.getBoolean("media_controls_enabled", false)
         set(value) { prefs.edit().putBoolean("media_controls_enabled", value).apply() }
+
+    // ----- Audio cues (local TTS / beeps; no network or new permissions) -----
+    var voiceCuesEnabled: Boolean
+        get() = prefs.getBoolean("voice_cues_enabled", false)
+        set(value) { prefs.edit().putBoolean("voice_cues_enabled", value).apply() }
+
+    /** Spoken distance cue interval in kilometres (0.5–10 km, 0.5 km steps). */
+    var voiceCueDistanceKm: Float
+        get() = prefs.getFloat("voice_cue_distance_km", 1.0f).coerceIn(0.5f, 10.0f)
+        set(value) { prefs.edit().putFloat("voice_cue_distance_km", value).apply() }
+
+    /** Reveals expert-only settings sections in SettingsActivity. */
+    var showExpertSettings: Boolean
+        get() = prefs.getBoolean("show_expert_settings", false)
+        set(value) { prefs.edit().putBoolean("show_expert_settings", value).apply() }
+
+    // ----- Interval workout defaults -----
+    var intervalWorkSeconds: Int
+        get() = prefs.getInt("interval_work_seconds", 60).coerceIn(15, 600)
+        set(value) { prefs.edit().putInt("interval_work_seconds", value).apply() }
+
+    var intervalRestSeconds: Int
+        get() = prefs.getInt("interval_rest_seconds", 30).coerceIn(0, 300)
+        set(value) { prefs.edit().putInt("interval_rest_seconds", value).apply() }
+
+    var intervalRepeats: Int
+        get() = prefs.getInt("interval_repeats", 8).coerceIn(1, 30)
+        set(value) { prefs.edit().putInt("interval_repeats", value).apply() }
+
+    /** Clears every stored preference so all clamped defaults apply again. */
+    fun resetAll() {
+        prefs.edit().clear().apply()
+    }
 }

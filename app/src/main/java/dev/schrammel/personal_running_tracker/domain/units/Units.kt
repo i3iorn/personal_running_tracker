@@ -86,3 +86,10 @@ object Units {
             "PACE"
         }
 }
+
+/** Locale-safe replacement for Kotlin's default-locale String.format extension. */
+@JvmName("fmtUsExt")
+fun String.fmtUs(vararg args: Any?): String = String.format(Locale.US, this, *args)
+
+/** Locale-safe replacement for String.format(pattern, ...) without an explicit Locale. */
+fun fmtUs(pattern: String, vararg args: Any?): String = String.format(Locale.US, pattern, *args)

@@ -28,6 +28,16 @@ class SafetyContactsActivity : AppCompatActivity() {
             fitsSystemWindows = true
             setPadding(16, 16, 16, 16)
         }
+        root.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            addView(com.google.android.material.button.MaterialButton(this@SafetyContactsActivity).apply {
+                text = "Back"
+                contentDescription = "Back"
+                minWidth = 0
+                setOnClickListener { finish() }
+            })
+        })
         root.addView(TextView(this).apply {
             text = "Safety contacts"
             textSize = 22f

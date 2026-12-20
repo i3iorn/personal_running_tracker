@@ -38,6 +38,7 @@ class SettingsActivity : AppLockActivity() {
         val root: LinearLayout,
         val content: LinearLayout,
         val chevron: TextView,
+        val isExpert: Boolean = false,
     )
     private val sections = mutableListOf<SettingsSection>()
 
@@ -73,7 +74,8 @@ class SettingsActivity : AppLockActivity() {
                         else -> false
                     }
                 }
-            section.root.visibility = if (matches) View.VISIBLE else View.GONE
+            val visible = matches && (term.isNotEmpty() || !section.isExpert || prefs.showExpertSettings)
+            section.root.visibility = if (visible) View.VISIBLE else View.GONE
             if (term.isNotEmpty() && matches) {
                 section.content.visibility = View.VISIBLE
                 section.chevron.text = "▼"
@@ -122,6 +124,15 @@ class SettingsActivity : AppLockActivity() {
             { prefs.ultraModeEnabled = it },
             "Hides pace, speed and accuracy during a run so only the giant elapsed clock " +
                 "and distance remain. Made for multi-hour efforts where every glance matters.")
+        switch("Show expert settings", { prefs.showExpertSettings },
+            { enabled ->
+                prefs.showExpertSettings = enabled
+                sections.filter { it.isExpert }.forEach { expertSection ->
+                    expertSection.root.visibility = if (enabled) View.VISIBLE else View.GONE
+                }
+            },
+            "Reveals GPS scheduling, algorithm tuning, diagnostics and map-colour thresholds. " +
+                "These knobs can drain battery or degrade accuracy if set badly; most runs do not need them.")
 
         section("Run / walk & long efforts")
         slider("Running speed threshold (above = RUN)", 1.0, 4.0, 0.1, { prefs.runningSpeedThresholdMps.toDouble() },
@@ -137,7 +148,7 @@ class SettingsActivity : AppLockActivity() {
                 { prefs.runSpeedPauseThresholdKmh = it.toFloat() }, "km/h", 30.0,
                 "Runs beyond this speed are auto-paused — a human cannot run faster than this.")
 
-        section("GPS scheduling (expert — bad values kill battery or accuracy)")
+        section("GPS scheduling (expert — bad values kill battery or accuracy)", true)
         slider("Battery Saver: GPS min interval", 1.0, 120.0, 1.0, { prefs.saverGpsMinIntervalMs / 1000.0 },
             { prefs.saverGpsMinIntervalMs = (it * 1000).toLong() }, "s", 60.0,
             "Minimum time between GPS fixes in Battery Saver. Longer = less battery, " +
@@ -155,7 +166,7 @@ class SettingsActivity : AppLockActivity() {
             "Distance that must be covered before the next fix is reported in " +
                 "High Accuracy mode.")
 
-        section("Algorithm tuning (overrides profile defaults)")
+        section("Algorithm tuning (overrides profile defaults)", true)
         slider("Balanced: GPS min interval", 1.0, 60.0, 1.0, { prefs.tuningGpsMinIntervalMs / 1000.0 },
             { prefs.tuningGpsMinIntervalMs = (it * 1000).toLong() }, "s", 30.0,
             "Baseline fix interval for the Balanced profile's adaptive scheduler.")
@@ -278,6 +289,26 @@ class SettingsActivity : AppLockActivity() {
         switch("Photos during run", { prefs.photosDuringRunEnabled }, { prefs.photosDuringRunEnabled = it },
             "When enabled, a camera button appears on the run screen to capture photos attached to the run.")
 
+        section("Audio cues")
+        switch("Spoken cues (local TTS)", { prefs.voiceCuesEnabled }, { prefs.voiceCuesEnabled = it },
+            "Uses the device's TTS engine and short beeps for distance, lap, pause/resume and finish cues. " +
+                "Choose an offline voice in Android's TTS settings to keep announcements fully offline; " +
+                "no new permissions are required.")
+        slider("Spoken distance interval", 0.5, 10.0, 0.5, { prefs.voiceCueDistanceKm.toDouble() },
+            { prefs.voiceCueDistanceKm = it.toFloat() }, "km", 1.0,
+            "How often spoken distance, elapsed time and average pace announcements play during a run.")
+
+        section("Interval workout")
+        slider("Default work interval", 15.0, 600.0, 5.0, { prefs.intervalWorkSeconds.toDouble() },
+            { prefs.intervalWorkSeconds = it.toInt() }, "s", 60.0,
+            "Work segment length for interval workouts started from Setup & tools; prefilled in the dialog.")
+        slider("Default rest interval", 0.0, 300.0, 5.0, { prefs.intervalRestSeconds.toDouble() },
+            { prefs.intervalRestSeconds = it.toInt() }, "s", 30.0,
+            "Rest segment length; set to 0 for continuous work intervals.")
+        slider("Default repeats", 1.0, 30.0, 1.0, { prefs.intervalRepeats.toDouble() },
+            { prefs.intervalRepeats = it.toInt() }, "reps", 8.0,
+            "How many work/rest repetitions the interval workout contains.")
+
         section("Run feel")
                 switch("Ask how you felt after run", { prefs.askRunFeelEnabled }, { prefs.askRunFeelEnabled = it },
                     "When enabled, prompts for a 1-5 feel rating after finishing a run.")
@@ -308,7 +339,7 @@ class SettingsActivity : AppLockActivity() {
             { prefs.chartWeeks = it.toInt() }, "wk", 8.0,
             "How many weekly bars the distance and pace trend charts show.")
 
-        section("Diagnostics & reliability")
+        section("Diagnostics & reliability", true)
         switch("Battery benchmarking", { prefs.batteryBenchmarkEnabled },
             { prefs.batteryBenchmarkEnabled = it },
             "Records battery start/end/used per run in the diagnostics table and CSV " +
@@ -345,7 +376,7 @@ class SettingsActivity : AppLockActivity() {
             "Prior runs are treated as the same route when their evenly sampled GPS points " +
                 "stay within this average distance. Raise it for noisy GPS or slightly varied paths.")
 
-        section("Route map colouring")
+        section("Route map colouring", true)
         slider("Reliable segment max error", 2.0, 18.0, 1.0, { prefs.mapReliableMeters.toDouble() },
             { prefs.mapReliableMeters = it.toFloat() }, "m", 10.0,
             "Route segments drawn green when their fix error is at most this.")
@@ -368,15 +399,37 @@ class SettingsActivity : AppLockActivity() {
 
         section("About")
         label("Personal Running Tracker v${BuildConfig.VERSION_NAME}\nOffline-first, sensor-assisted GPS tracking.\nAll data stays on this device.")
+        actionButton("Reset all settings to defaults") {
+            androidx.appcompat.app.AlertDialog.Builder(this@SettingsActivity)
+                .setTitle("Reset settings?")
+                .setMessage("Every preference in this screen returns to its clamped default. Runs, routes, goals and photos are not deleted.")
+                .setPositiveButton("Reset") { _, _ ->
+                    prefs.resetAll()
+                    rebuild()
+                    Toast.makeText(this@SettingsActivity, "Settings reset to defaults", Toast.LENGTH_SHORT).show()
+                }
+                .setNegativeButton("Cancel", null)
+                .show()
+        }
+    }
+
+    private fun rebuild() {
+        container.removeAllViews()
+        sections.clear()
+        currentSectionContent = null
+        lastBackupView = null
+        buildAll()
+        scrollView.scrollTo(0, 0)
     }
 
     // ---- builder helpers ----
 
         /** Creates a collapsible section card with header + content area. */
-        private fun section(title: String) {
+        private fun section(title: String, expert: Boolean = false) {
             val section = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(0, 16, 0, 0)
+                visibility = if (expert && !prefs.showExpertSettings) View.GONE else View.VISIBLE
             }
 
             val header = LinearLayout(this).apply {
@@ -414,7 +467,7 @@ class SettingsActivity : AppLockActivity() {
             section.addView(header)
             section.addView(content)
             container.addView(section)
-            sections += SettingsSection(title, section, content, chevron)
+            sections += SettingsSection(title, section, content, chevron, expert)
 
             currentSectionContent = content
 
