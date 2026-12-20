@@ -19,3 +19,5 @@
 # Keep keystore properties out of version control
 keystore.properties
 release.keystore
+# Local session logs
+logs/
