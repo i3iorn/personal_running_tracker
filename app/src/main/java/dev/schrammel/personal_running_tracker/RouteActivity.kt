@@ -5,7 +5,6 @@ import android.widget.EditText
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
-import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import androidx.room.withTransaction
 import dev.schrammel.personal_running_tracker.data.AppDatabase
@@ -13,6 +12,7 @@ import dev.schrammel.personal_running_tracker.data.RouteEntity
 import dev.schrammel.personal_running_tracker.data.RoutePointEntity
 import dev.schrammel.personal_running_tracker.domain.route.RouteFingerprint
 import dev.schrammel.personal_running_tracker.domain.route.RoutePoint
+import dev.schrammel.personal_running_tracker.domain.units.Units
 import dev.schrammel.personal_running_tracker.settings.TrackingPreferences
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -44,7 +44,7 @@ import java.util.Locale
  * Save persists the polyline, and Follow selects it for off-route monitoring
  * during the next run. Everything stays on-device.
  */
-class RouteActivity : AppCompatActivity() {
+class RouteActivity : AppLockActivity() {
 
     companion object {
         const val EXTRA_ROUTE_ID = "route_id"
@@ -54,6 +54,11 @@ class RouteActivity : AppCompatActivity() {
         private const val POINT_SOURCE_ID = "draft-points-source"
         private const val POINT_LAYER_ID = "draft-points-layer"
         private const val ROUTE_COLOR = "#FF5252"
+        private const val STATE_DRAFT_LATITUDES = "draft_latitudes"
+        private const val STATE_DRAFT_LONGITUDES = "draft_longitudes"
+        private const val STATE_LOADED_ROUTE_ID = "loaded_route_id"
+        private const val STATE_DRAFT_DIRTY = "draft_dirty"
+        private const val STATE_ROUTE_NAME = "route_name"
     }
 
     private lateinit var mapView: MapView
@@ -65,6 +70,7 @@ class RouteActivity : AppCompatActivity() {
     private var style: Style? = null
     private var draftPoints: MutableList<LatLng> = mutableListOf()
     private var loadedRouteId: Long = 0L
+    private var draftDirty = false
     private val prefs by lazy { TrackingPreferences(this) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -92,15 +98,31 @@ class RouteActivity : AppCompatActivity() {
                 style = loadedStyle
                 installLayers(loadedStyle)
                 refreshMap()
+                fitToDraft()
             }
             mapLibreMap.addOnMapClickListener { latLng ->
                 draftPoints.add(latLng)
+                draftDirty = true
                 refreshMap()
                 updateInfo()
                 true
             }
         }
-        drawInitialRoute()
+        val state = savedInstanceState
+        val savedLatitudes = state?.getDoubleArray(STATE_DRAFT_LATITUDES)
+        if (state != null && savedLatitudes != null) {
+            val savedLongitudes = state.getDoubleArray(STATE_DRAFT_LONGITUDES) ?: doubleArrayOf()
+            draftPoints = savedLatitudes.indices.mapNotNull { index ->
+                val longitude = savedLongitudes.getOrNull(index) ?: return@mapNotNull null
+                LatLng(savedLatitudes[index], longitude)
+            }.toMutableList()
+            loadedRouteId = state.getLong(STATE_LOADED_ROUTE_ID)
+            draftDirty = state.getBoolean(STATE_DRAFT_DIRTY)
+            routeNameInput.setText(state.getString(STATE_ROUTE_NAME).orEmpty())
+            routeTitle.text = if (loadedRouteId > 0L) "Route: ${routeNameInput.text}" else "Draw Route"
+        } else {
+            drawInitialRoute()
+        }
         updateInfo()
     }
 
@@ -160,14 +182,19 @@ class RouteActivity : AppCompatActivity() {
         routeInfo.text = when {
             draftPoints.isEmpty() -> "Tap the map to add points, then save the route."
             draftPoints.size == 1 -> "1 point added — add at least one more."
-            else -> String.format(Locale.US, "%d points • %.0f m • %.2f km",
-                draftPoints.size, distance, distance / 1000.0)
+            else -> Units.formatLocale(
+                "%d points • %.2f %s",
+                draftPoints.size,
+                Units.distance(distance, prefs.distanceUnit.name),
+                Units.distanceLabel(prefs.distanceUnit.name),
+            )
         }
     }
 
     private fun undoPoint() {
         if (draftPoints.isEmpty()) return
         draftPoints.removeAt(draftPoints.lastIndex)
+        draftDirty = true
         refreshMap()
         updateInfo()
     }
@@ -175,6 +202,7 @@ class RouteActivity : AppCompatActivity() {
     private fun clearDraft() {
         draftPoints.clear()
         loadedRouteId = 0L
+        draftDirty = false
         routeNameInput.setText("")
         routeTitle.text = "Draw Route"
         refreshMap()
@@ -218,6 +246,7 @@ class RouteActivity : AppCompatActivity() {
                 }
             }
             loadedRouteId = savedId
+            draftDirty = false
             routeNameInput.setText(name)
             routeTitle.text = "Route: $name"
             updateInfo()
@@ -226,7 +255,7 @@ class RouteActivity : AppCompatActivity() {
     }
 
     private fun followRoute() {
-        if (loadedRouteId <= 0L) {
+        if (loadedRouteId <= 0L || draftDirty) {
             Toast.makeText(this, "Save the route before following it", Toast.LENGTH_SHORT).show()
             return
         }
@@ -263,6 +292,7 @@ class RouteActivity : AppCompatActivity() {
             }
             val routePoints = withContext(Dispatchers.IO) { db.routePointDao().getPointsForRoute(routeId) }
             loadedRouteId = route.id
+            draftDirty = false
             routeNameInput.setText(route.name)
             routeTitle.text = "Route: ${route.name}"
             draftPoints = routePoints.map { LatLng(it.latitude, it.longitude) }.toMutableList()
@@ -289,6 +319,11 @@ class RouteActivity : AppCompatActivity() {
     override fun onStop() { mapView.onStop(); super.onStop() }
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
+        outState.putDoubleArray(STATE_DRAFT_LATITUDES, draftPoints.map { it.latitude }.toDoubleArray())
+        outState.putDoubleArray(STATE_DRAFT_LONGITUDES, draftPoints.map { it.longitude }.toDoubleArray())
+        outState.putLong(STATE_LOADED_ROUTE_ID, loadedRouteId)
+        outState.putBoolean(STATE_DRAFT_DIRTY, draftDirty)
+        outState.putString(STATE_ROUTE_NAME, routeNameInput.text.toString())
         mapView.onSaveInstanceState(outState)
     }
     override fun onLowMemory() { super.onLowMemory(); mapView.onLowMemory() }

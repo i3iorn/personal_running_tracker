@@ -66,10 +66,10 @@ abstract class AppLockActivity : AppCompatActivity() {
         val biometricPrompt = BiometricPrompt(this, executor, object : BiometricPrompt.AuthenticationCallback() {
             override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
                 super.onAuthenticationError(errorCode, errString)
+                unlockRequestInFlight = false
                 if (errorCode == BiometricPrompt.ERROR_NEGATIVE_BUTTON) {
                     requestCredentialUnlock()
                 } else {
-                    unlockRequestInFlight = false
                     finish()
                 }
             }
@@ -77,6 +77,7 @@ abstract class AppLockActivity : AppCompatActivity() {
             override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
                 super.onAuthenticationSucceeded(result)
                 unlocked = true
+                unlockRequestInFlight = false
             }
 
             override fun onAuthenticationFailed() {
@@ -94,6 +95,7 @@ abstract class AppLockActivity : AppCompatActivity() {
             "Verify your device PIN, pattern or password to view your data.",
         )
         if (intent == null) {
+            unlockRequestInFlight = false
             TrackingPreferences(this).appLockEnabled = false
         } else {
             unlockRequestInFlight = true

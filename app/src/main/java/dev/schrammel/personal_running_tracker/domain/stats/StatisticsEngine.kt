@@ -1,6 +1,7 @@
 package dev.schrammel.personal_running_tracker.domain.stats
 
 import dev.schrammel.personal_running_tracker.model.TimeRange
+import dev.schrammel.personal_running_tracker.domain.units.Units
 import java.util.Calendar
 import java.util.TimeZone
 import kotlin.math.max
@@ -77,6 +78,31 @@ object StatisticsEngine {
                 cal.add(Calendar.YEAR, -1)
                 cal.timeInMillis to start
             }
+        }
+    }
+
+    /** Previous calendar period for calendar ranges, or the preceding equal rolling window. */
+    fun previousRangeBounds(range: TimeRange, nowMs: Long): Pair<Long, Long>? {
+        val current = rangeBounds(range, nowMs) ?: return null
+        return when (range) {
+            TimeRange.LAST_7_DAYS, TimeRange.LAST_30_DAYS,
+            TimeRange.LAST_90_DAYS, TimeRange.LAST_365_DAYS -> {
+                val length = current.second - current.first
+                (current.first - length) to current.first
+            }
+            TimeRange.CURRENT_WEEK, TimeRange.CURRENT_MONTH,
+            TimeRange.CURRENT_YEAR, TimeRange.PREVIOUS_YEAR -> {
+                val cal = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
+                    timeInMillis = current.first
+                }
+                when (range) {
+                    TimeRange.CURRENT_WEEK -> cal.add(Calendar.WEEK_OF_YEAR, -1)
+                    TimeRange.CURRENT_MONTH -> cal.add(Calendar.MONTH, -1)
+                    else -> cal.add(Calendar.YEAR, -1)
+                }
+                cal.timeInMillis to current.first
+            }
+            else -> null
         }
     }
 
@@ -222,18 +248,25 @@ object StatisticsEngine {
         }
     }
 
-    /** Histogram of run lengths over fixed km buckets, for distance-distribution charts. */
+    /** Histogram of run lengths over fixed km buckets, with labels in the requested display unit. */
     fun distanceDistribution(
         runs: List<dev.schrammel.personal_running_tracker.model.RunRecord>,
         bucketEdgesKm: List<Double> = listOf(3.0, 5.0, 10.0, 21.1),
+        distanceUnit: String = "KILOMETERS",
     ): List<Pair<String, Int>> {
+        fun number(valueKm: Double): String {
+            val display = Units.distance(valueKm * 1000.0, distanceUnit)
+            return if (display == display.toLong().toDouble()) Units.formatLocale("%.0f", display)
+            else Units.formatLocale("%.1f", display)
+        }
+        val unitLabel = Units.distanceLabel(distanceUnit)
         val labels = mutableListOf<String>()
         var lower = 0.0
         for (edge in bucketEdgesKm) {
-            labels.add("%.0f-%.0f km".format(lower, edge))
+            labels.add("${number(lower)}-${number(edge)} $unitLabel")
             lower = edge
         }
-        labels.add("> %.0f km".format(lower))
+        labels.add("> ${number(lower)} $unitLabel")
         val counts = MutableList(labels.size) { 0 }
         for (run in runs) {
             val km = run.distanceMeters / 1000.0

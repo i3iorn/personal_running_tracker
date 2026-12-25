@@ -116,7 +116,7 @@ class TrackingPreferences(context: Context) {
         set(value) { prefs.edit().putBoolean("auto_pause_enabled", value).apply() }
 
     var autoPauseSensitivity: Int
-        get() = prefs.getInt("auto_pause_sensitivity", 3)
+        get() = prefs.getInt("auto_pause_sensitivity", 3).coerceIn(0, 10)
         set(value) { prefs.edit().putInt("auto_pause_sensitivity", value).apply() }
 
     var screenOnEnabled: Boolean
@@ -308,21 +308,65 @@ class TrackingPreferences(context: Context) {
         get() = prefs.getFloat("degraded_gps_threshold_meters", 25f).coerceIn(1f, 500f)
         set(value) { prefs.edit().putFloat("degraded_gps_threshold_meters", value).apply() }
 
+    private fun ratingRaw(key: String, default: Float): Float = prefs.getFloat(key, default)
+
+    private fun orderedRating(value: Float, lower: Float, upper: Float): Float {
+        val safeLower = lower.coerceAtMost(upper)
+        val safeUpper = upper.coerceAtLeast(lower)
+        return value.coerceIn(safeLower, safeUpper).coerceIn(1f, 500f)
+    }
+
     var ratingExcellentMeters: Float
-        get() = prefs.getFloat("rating_excellent_meters", 5f).coerceIn(1f, 500f)
-        set(value) { prefs.edit().putFloat("rating_excellent_meters", value).apply() }
+        get() = orderedRating(ratingRaw("rating_excellent_meters", 5f), 1f, ratingRaw("rating_good_meters", 10f))
+        set(value) {
+            prefs.edit().putFloat(
+                "rating_excellent_meters",
+                orderedRating(value, 1f, ratingRaw("rating_good_meters", 10f)),
+            ).apply()
+        }
 
     var ratingGoodMeters: Float
-        get() = prefs.getFloat("rating_good_meters", 10f).coerceIn(1f, 500f)
-        set(value) { prefs.edit().putFloat("rating_good_meters", value).apply() }
+        get() = orderedRating(
+            ratingRaw("rating_good_meters", 10f),
+            ratingRaw("rating_excellent_meters", 5f),
+            ratingRaw("rating_fair_meters", 20f),
+        )
+        set(value) {
+            prefs.edit().putFloat(
+                "rating_good_meters",
+                orderedRating(
+                    value,
+                    ratingRaw("rating_excellent_meters", 5f),
+                    ratingRaw("rating_fair_meters", 20f),
+                ),
+            ).apply()
+        }
 
     var ratingFairMeters: Float
-        get() = prefs.getFloat("rating_fair_meters", 20f).coerceIn(1f, 500f)
-        set(value) { prefs.edit().putFloat("rating_fair_meters", value).apply() }
+        get() = orderedRating(
+            ratingRaw("rating_fair_meters", 20f),
+            ratingRaw("rating_good_meters", 10f),
+            ratingRaw("rating_poor_meters", 50f),
+        )
+        set(value) {
+            prefs.edit().putFloat(
+                "rating_fair_meters",
+                orderedRating(
+                    value,
+                    ratingRaw("rating_good_meters", 10f),
+                    ratingRaw("rating_poor_meters", 50f),
+                ),
+            ).apply()
+        }
 
     var ratingPoorMeters: Float
-        get() = prefs.getFloat("rating_poor_meters", 50f).coerceIn(1f, 500f)
-        set(value) { prefs.edit().putFloat("rating_poor_meters", value).apply() }
+        get() = orderedRating(ratingRaw("rating_poor_meters", 50f), ratingRaw("rating_fair_meters", 20f), 500f)
+        set(value) {
+            prefs.edit().putFloat(
+                "rating_poor_meters",
+                orderedRating(value, ratingRaw("rating_fair_meters", 20f), 500f),
+            ).apply()
+        }
 
     var statePersistIntervalMs: Long
         get() = prefs.getLong("state_persist_interval_ms", 5_000L).coerceIn(1_000L, 600_000L)

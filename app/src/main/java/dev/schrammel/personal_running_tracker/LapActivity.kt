@@ -1,10 +1,10 @@
 package dev.schrammel.personal_running_tracker
-import dev.schrammel.personal_running_tracker.domain.units.fmtUs
+import dev.schrammel.personal_running_tracker.domain.units.Units
+import dev.schrammel.personal_running_tracker.settings.TrackingPreferences
 
 import android.os.Bundle
 import android.widget.ArrayAdapter
 import android.widget.ListView
-import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import android.app.Application
 import dev.schrammel.personal_running_tracker.data.AppDatabase
@@ -12,7 +12,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-class LapActivity : AppCompatActivity() {
+class LapActivity : AppLockActivity() {
 
     companion object {
         const val EXTRA_RUN_ID = "run_id"
@@ -37,22 +37,26 @@ class LapActivity : AppCompatActivity() {
 
     private fun lapList(runId: Long) {
         val ctx = applicationContext as Application
+        val prefs = TrackingPreferences(this)
         lifecycleScope.launch {
             val laps = withContext(Dispatchers.IO) { AppDatabase.getInstance(ctx).lapDao().getLapsForRun(runId) }
             lapAdapter.clear()
             for (lap in laps) {
-                val paceStr = if (lap.durationSeconds > 0) {
-                    val secPerKm = lap.durationSeconds * 1000.0 / lap.distanceMeters.coerceAtLeast(1.0)
-                    fmtUs("%d:%02d", (secPerKm / 60).toInt(), secPerKm.toInt() % 60)
-                } else "--"
-                val durMin = if (lap.durationSeconds > 0) {
-                    "${lap.durationSeconds / 60}m ${lap.durationSeconds % 60}s"
-                } else "0s"
-                val distanceKm = lap.distanceMeters / 1000.0
+                val hasPace = lap.distanceMeters > 0.0 && lap.durationSeconds > 0
+                val paceText = if (hasPace) {
+                    val secondsPerMeter = lap.durationSeconds.toDouble() / lap.distanceMeters
+                    Units.paceText(secondsPerMeter, prefs.paceUnit.name) + " " + Units.paceLabel(prefs.paceUnit.name)
+                } else "Pace --"
+                val distanceText = Units.formatLocale(
+                    "%.2f %s",
+                    Units.distance(lap.distanceMeters, prefs.distanceUnit.name),
+                    Units.distanceLabel(prefs.distanceUnit.name),
+                )
+                val durationText = Units.elapsedText(lap.durationSeconds)
                 val label = if (lap.isManual) "Manual" else "Auto"
                 lapAdapter.add(
                     "Lap #${lap.lapNumber} · $label\n" +
-                        "${fmtUs("%.2f", distanceKm)} km · $durMin · $paceStr /km"
+                        "$distanceText · $durationText · $paceText"
                 )
             }
             lapAdapter.notifyDataSetChanged()

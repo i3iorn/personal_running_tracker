@@ -22,6 +22,7 @@ When `weatherEnabled` is turned on in Settings, the app sends the current GPS co
 - All runs, GPS points, sensor data, and settings are stored locally in a SQLCipher-encrypted SQLite database via Room. A random per-install database passphrase is wrapped with an Android Keystore key.
 - Existing plaintext databases are encrypted in place through a verified copy; the plaintext source is retained until Room opens the encrypted database successfully.
 - Database path: `personal_running_tracker.db` in the app's private data directory.
+- With **Require device authentication** enabled, all personal-data screens use the same unlock gate and `FLAG_SECURE` screenshot/recording protection.
 - Backup is disabled (`android:allowBackup="false"`).
 - Password-protected backups are created in app-private storage and copied to a user-selected destination through Android's document picker. JSON, CSV, and GPX exports (including route coordinates) are written only to a folder the user selects through the system document picker.
 
@@ -33,6 +34,8 @@ When `weatherEnabled` is turned on in Settings, the app sends the current GPS co
 | ACCESS_COARSE_LOCATION | Fallback location | Yes |
 | FOREGROUND_SERVICE | Continuous tracking while recording | Yes |
 | FOREGROUND_SERVICE_LOCATION | Location foreground service (Android 34+) | Yes |
+| FOREGROUND_SERVICE_HEALTH | Indoor/health foreground service (Android 14+) | No (declared) |
+| ACTIVITY_RECOGNITION | Step counting for indoor activities | Yes |
 | WAKE_LOCK | Keep device awake during active tracking | Yes |
 | INTERNET | Optional map tiles, user-initiated offline downloads, and opt-in weather lookups | No (declared, used only for optional features) |
 | ACCESS_NETWORK_STATE | Optional map download handling | No (declared, not used by recording) |

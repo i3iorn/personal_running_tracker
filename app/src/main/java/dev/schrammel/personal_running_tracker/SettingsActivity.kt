@@ -2,6 +2,7 @@ package dev.schrammel.personal_running_tracker
 
 import android.app.Application
 import android.os.Bundle
+import android.text.InputType
 import android.view.View
 import android.widget.ArrayAdapter
 import android.widget.EditText
@@ -11,13 +12,13 @@ import android.widget.SeekBar
 import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
-import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import com.google.android.material.switchmaterial.SwitchMaterial
 import dev.schrammel.personal_running_tracker.BuildConfig
 import dev.schrammel.personal_running_tracker.data.AppDatabase
 import dev.schrammel.personal_running_tracker.data.BackupManager
 import dev.schrammel.personal_running_tracker.data.GearEntity
+import dev.schrammel.personal_running_tracker.domain.units.Units
 import dev.schrammel.personal_running_tracker.settings.TrackingPreferences
 import dev.schrammel.personal_running_tracker.settings.DistanceUnit
 import dev.schrammel.personal_running_tracker.settings.PaceUnit
@@ -26,6 +27,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
+import kotlin.math.roundToInt
 
 /**
  * Comprehensive settings page: every value that used to be hardcoded in code is
@@ -40,6 +42,8 @@ class SettingsActivity : AppLockActivity() {
     private lateinit var scrollView: ScrollView
     private var currentSectionContent: LinearLayout? = null
     private var lastBackupView: TextView? = null
+    private var searchQuery = ""
+    private val expandedSections = mutableSetOf<SettingsSection>()
     private val db by lazy { AppDatabase.getInstance(applicationContext as Application) }
     private data class SettingsSection(
         val title: String,
@@ -48,7 +52,18 @@ class SettingsActivity : AppLockActivity() {
         val chevron: TextView,
         val isExpert: Boolean = false,
     )
+    private data class SliderBinding(
+        val bar: SeekBar,
+        val valueView: TextView,
+        val labelText: String,
+        val minValue: Double,
+        val maxValue: Double,
+        val step: Double,
+        val unit: String,
+        val get: () -> Double,
+    )
     private val sections = mutableListOf<SettingsSection>()
+    private val sliderBindings = mutableListOf<SliderBinding>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -57,6 +72,7 @@ class SettingsActivity : AppLockActivity() {
         container = findViewById(R.id.settingsContainer)
         scrollView = findViewById(R.id.settingsScroll)
         buildAll()
+        filterSections("")
         findViewById<android.view.View>(R.id.backButton).setOnClickListener { finish() }
         findViewById<EditText>(R.id.settingsSearch).addTextChangedListener(
             object : android.text.TextWatcher {
@@ -70,6 +86,8 @@ class SettingsActivity : AppLockActivity() {
 
     private fun filterSections(query: String) {
         val term = query.trim()
+        searchQuery = term
+        var visibleCount = 0
         sections.forEach { section ->
             val matches = term.isEmpty() || section.title.contains(term, ignoreCase = true) ||
                 (0 until section.content.childCount).any { index ->
@@ -82,16 +100,18 @@ class SettingsActivity : AppLockActivity() {
                         else -> false
                     }
                 }
-            val visible = matches && (term.isNotEmpty() || !section.isExpert || prefs.showExpertSettings)
+            val allowed = !section.isExpert || prefs.showExpertSettings
+            val visible = matches && allowed
+            if (visible) visibleCount++
             section.root.visibility = if (visible) View.VISIBLE else View.GONE
-            if (term.isNotEmpty() && matches) {
-                section.content.visibility = View.VISIBLE
-                section.chevron.text = "▼"
-            } else if (term.isEmpty()) {
-                section.content.visibility = View.GONE
-                section.chevron.text = "▶"
-            }
+            val expanded = if (term.isNotEmpty()) visible else section in expandedSections
+            section.content.visibility = if (visible && expanded) View.VISIBLE else View.GONE
+            section.chevron.text = if (visible && expanded) "▼" else "▶"
+            section.root.getChildAt(0).contentDescription =
+                "${section.title} settings section, ${if (visible && expanded) "expanded" else "collapsed"}"
         }
+        findViewById<TextView>(R.id.settingsNoResults).visibility =
+            if (term.isNotEmpty() && visibleCount == 0) View.VISIBLE else View.GONE
     }
 
     private fun buildAll() {
@@ -119,9 +139,9 @@ class SettingsActivity : AppLockActivity() {
                 "accumulate moving time. Total elapsed time always keeps running.")
         seek("Auto-pause sensitivity (0-10)", 0, 10,
             { prefs.autoPauseSensitivity }, { prefs.autoPauseSensitivity = it },
-            "How easily the run is considered stationary: 0 = pauses at the slightest " +
-                "slow-down, 10 = only real standing still counts. Feeds the moving-time " +
-                "threshold and the wake-lock.")
+            "How easily the run is considered stationary. Higher values require more speed " +
+                "to count as moving and pause more readily: 0 = least sensitive, 10 = most sensitive. " +
+                "Feeds the moving-time threshold and the wake-lock.")
         switch("Keep screen on during run", { prefs.screenOnEnabled }, { prefs.screenOnEnabled = it },
             "Prevents the screen from turning off while a run is active. Costs battery; " +
                 "useful when you glance at the display constantly.")
@@ -135,9 +155,7 @@ class SettingsActivity : AppLockActivity() {
         switch("Show expert settings", { prefs.showExpertSettings },
             { enabled ->
                 prefs.showExpertSettings = enabled
-                sections.filter { it.isExpert }.forEach { expertSection ->
-                    expertSection.root.visibility = if (enabled) View.VISIBLE else View.GONE
-                }
+                filterSections(searchQuery)
             },
             "Reveals GPS scheduling, algorithm tuning, diagnostics and map-colour thresholds. " +
                 "These knobs can drain battery or degrade accuracy if set badly; most runs do not need them.")
@@ -216,7 +234,7 @@ class SettingsActivity : AppLockActivity() {
                 "hidden rather than showing a garbage number.")
 
         section("Splits & records")
-        slider("Split length", 200.0, 1800.0, 100.0, { prefs.splitLengthMeters },
+        slider("Split length", 200.0, 10_000.0, 100.0, { prefs.splitLengthMeters },
             { prefs.splitLengthMeters = it }, "m", 1000.0,
             "Length of each recorded split (every 1000 m = per kilometre). " +
                 "New value applies to runs finished from now on.")
@@ -261,11 +279,17 @@ class SettingsActivity : AppLockActivity() {
             "When enabled, fetches current conditions at the first outdoor GPS fix and at finish via Open-Meteo. Your coordinates are sent only for these requests; indoor activities have no weather lookup.")
 
         section("Backup & restore")
-        text("Backup passphrase (optional)", { prefs.backupPassphrase }, { prefs.backupPassphrase = it })
+        text(
+            "Backup passphrase (required to create a backup)",
+            { prefs.backupPassphrase },
+            { prefs.backupPassphrase = it },
+            help = "Used only to encrypt backups you create. A non-empty passphrase is required.",
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD,
+        )
         lastBackupView = TextView(this).apply {
             text = "Last backup: ${formatTimestamp(prefs.lastBackupTimestampMs)}"
             textSize = 15f
-            setPadding(0, 14, 0, 2)
+            setPadding(0, dp(14), 0, dp(2))
         }
         content().addView(lastBackupView!!)
         actionButton("Create encrypted backup now") {
@@ -325,8 +349,18 @@ class SettingsActivity : AppLockActivity() {
                 Toast.makeText(this@SettingsActivity, "Gear added: $name", Toast.LENGTH_SHORT).show()
             }
         }
-        text("Retire after (meters)", { prefs.gearRetireDistanceMeters.toString() }, { prefs.gearRetireDistanceMeters = it.toInt() },
-            "After this many meters the gear will be considered retired. Default 800000 m.")
+        text(
+            "Retire after (meters)",
+            { prefs.gearRetireDistanceMeters.toString() },
+            { prefs.gearRetireDistanceMeters = it.toInt() },
+            help = "After this many meters the gear will be considered retired. Default 800000 m.",
+            inputType = InputType.TYPE_CLASS_NUMBER,
+            validator = { raw ->
+                val value = raw.toIntOrNull()
+                if (value != null && value in 50_000..3_000_000) null
+                else "Enter a whole number from 50,000 to 3,000,000"
+            },
+        )
 
         section("Interval workout")
         slider("Default work interval", 15.0, 600.0, 5.0, { prefs.intervalWorkSeconds.toDouble() },
@@ -428,7 +462,7 @@ class SettingsActivity : AppLockActivity() {
                 "Smaller cells show more detail but create more overlay data.")
 
         section("About")
-        label("Personal Running Tracker v${BuildConfig.VERSION_NAME}\nOffline-first, sensor-assisted GPS tracking.\nAll data stays on this device.")
+        label("Personal Running Tracker v${BuildConfig.VERSION_NAME}\nOffline-first, sensor-assisted GPS tracking.\nRun data is stored on this device. Optional weather, backup, export, and map downloads have separate disclosures.")
         actionButton("Reset all settings to defaults") {
             androidx.appcompat.app.AlertDialog.Builder(this@SettingsActivity)
                 .setTitle("Reset settings?")
@@ -447,8 +481,11 @@ class SettingsActivity : AppLockActivity() {
         container.removeAllViews()
         sections.clear()
         currentSectionContent = null
+        expandedSections.clear()
+        sliderBindings.clear()
         lastBackupView = null
         buildAll()
+        filterSections(searchQuery)
         scrollView.scrollTo(0, 0)
     }
 
@@ -458,13 +495,14 @@ class SettingsActivity : AppLockActivity() {
         private fun section(title: String, expert: Boolean = false) {
             val section = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
-                setPadding(0, 16, 0, 0)
+                setPadding(0, dp(16), 0, 0)
                 visibility = if (expert && !prefs.showExpertSettings) View.GONE else View.VISIBLE
             }
 
             val header = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
-                setPadding(0, 14, 0, 14)
+                setPadding(0, dp(14), 0, dp(14))
+                minimumHeight = dp(48)
                 gravity = android.view.Gravity.CENTER_VERTICAL
             }
 
@@ -487,7 +525,6 @@ class SettingsActivity : AppLockActivity() {
             header.addView(chevron)
             header.isFocusable = true
             header.isClickable = true
-            header.contentDescription = "$title settings section, collapsed"
 
             val content = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
@@ -497,12 +534,14 @@ class SettingsActivity : AppLockActivity() {
             section.addView(header)
             section.addView(content)
             container.addView(section)
-            sections += SettingsSection(title, section, content, chevron, expert)
-
+            val model = SettingsSection(title, section, content, chevron, expert)
+            sections += model
             currentSectionContent = content
+            header.contentDescription = "$title settings section, collapsed"
 
             header.setOnClickListener {
                 val expanded = content.visibility == View.VISIBLE
+                if (expanded) expandedSections.remove(model) else expandedSections.add(model)
                 content.visibility = if (expanded) View.GONE else View.VISIBLE
                 chevron.text = if (expanded) "▶" else "▼"
                 header.contentDescription = "$title settings section, ${if (expanded) "collapsed" else "expanded"}"
@@ -517,7 +556,7 @@ class SettingsActivity : AppLockActivity() {
         content().addView(TextView(this).apply {
             this.text = text
             textSize = 14f
-            setPadding(0, 10, 0, 0)
+            setPadding(0, dp(10), 0, 0)
         })
     }
 
@@ -525,8 +564,12 @@ class SettingsActivity : AppLockActivity() {
     private fun labelView(text: String, help: String?) = TextView(this).apply {
         this.text = if (help != null) "$text   ⓘ" else text
         textSize = 15f
-        setPadding(0, 14, 0, 2)
+        setPadding(0, dp(14), 0, dp(2))
+        contentDescription = text
         if (help != null) {
+            minimumHeight = dp(48)
+            isFocusable = true
+            contentDescription = "$text. Tap for help: $help"
             setOnClickListener {
                 androidx.appcompat.app.AlertDialog.Builder(this@SettingsActivity)
                     .setTitle(text)
@@ -541,8 +584,9 @@ class SettingsActivity : AppLockActivity() {
         content().addView(labelView(labelText, help))
         content().addView(Spinner(this).apply {
             contentDescription = labelText
+            minimumHeight = dp(48)
             adapter = ArrayAdapter(this@SettingsActivity,
-                android.R.layout.simple_spinner_dropdown_item, options)
+                android.R.layout.simple_spinner_dropdown_item, options.map(::displayOption))
             setSelection(options.indexOf(get()).coerceAtLeast(0))
             onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
                 override fun onItemSelected(p: android.widget.AdapterView<*>?, v: android.view.View?, pos: Int, id: Long) {
@@ -557,6 +601,7 @@ class SettingsActivity : AppLockActivity() {
         content().addView(labelView(labelText, help))
         content().addView(SwitchMaterial(this).apply {
             contentDescription = labelText
+            minimumHeight = dp(48)
             isChecked = get()
             setOnCheckedChangeListener { _, checked -> set(checked) }
         })
@@ -566,19 +611,38 @@ class SettingsActivity : AppLockActivity() {
         content().addView(com.google.android.material.button.MaterialButton(this).apply {
             text = labelText
             contentDescription = labelText
+            minimumHeight = dp(48)
             setOnClickListener { onClick() }
         })
     }
 
     private fun seek(labelText: String, min: Int, max: Int, get: () -> Int, set: (Int) -> Unit, help: String? = null) {
         content().addView(labelView(labelText, help))
+        val valueView = TextView(this).apply {
+            textSize = 15f
+            setPadding(0, dp(14), 0, dp(2))
+        }
+        content().addView(valueView)
         content().addView(SeekBar(this).apply {
             contentDescription = labelText
-            this.max = max - min
-            progress = (get() - min).coerceIn(0, this.max)
+            minimumHeight = dp(48)
+            this.max = (max - min).coerceAtLeast(0)
+
+            fun showValue(value: Int) {
+                val normalized = value.coerceIn(min, max)
+                valueView.text = normalized.toString()
+                contentDescription = "$labelText, $normalized"
+            }
+
+            val initial = get().coerceIn(min, max)
+            progress = initial - min
+            showValue(initial)
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(bar: SeekBar?, value: Int, fromUser: Boolean) {
-                    if (fromUser) set(value + min)
+                    if (fromUser) {
+                        set((value + min).coerceIn(min, max))
+                        showValue(get().coerceIn(min, max))
+                    }
                 }
                 override fun onStartTrackingTouch(bar: SeekBar?) {}
                 override fun onStopTrackingTouch(bar: SeekBar?) {}
@@ -599,65 +663,147 @@ class SettingsActivity : AppLockActivity() {
     ) {
         val valueView = TextView(this).apply {
             textSize = 15f
-            setPadding(0, 14, 0, 2)
+            setPadding(0, dp(14), 0, dp(2))
         }
         val hintView = TextView(this).apply {
-            text = java.lang.String.format(java.util.Locale.US, "range %s–%s %s · default %s %s",
+            text = Units.formatLocale("range %s–%s %s · default %s %s",
                 fmtNum(minVal), fmtNum(maxVal), unit, fmtNum(defaultValue), unit)
             textSize = 12f
             setTextColor(resources.getColor(R.color.rt_on_surface_variant, theme))
         }
         val bar = SeekBar(this).apply {
             contentDescription = labelText
-            val steps = ((maxVal - minVal) / stepVal).toInt().coerceAtLeast(1)
+            minimumHeight = dp(48)
+            val safeStep = stepVal.coerceAtLeast(0.000001)
+            val steps = (((maxVal - minVal) / safeStep).roundToInt()).coerceAtLeast(1)
             max = steps
-            progress = (((get() - minVal) / stepVal).toInt().coerceIn(0, steps))
-            valueView.text = formatValue(get(), stepVal) + " $unit"
+
+            fun progressFor(value: Double): Int =
+                (((value - minVal) / safeStep).roundToInt()).coerceIn(0, steps)
+
+            fun valueAt(progress: Int): Double = snapToStep(minVal + progress * safeStep, safeStep)
+
+            fun showValue(value: Double) {
+                val normalized = value.coerceIn(minVal, maxVal)
+                valueView.text = formatValue(normalized, safeStep) + if (unit.isBlank()) "" else " $unit"
+                contentDescription = "$labelText, ${valueView.text}"
+            }
+
+            val initialProgress = progressFor(get())
+            progress = initialProgress
+            showValue(valueAt(initialProgress))
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(b: SeekBar?, p: Int, fromUser: Boolean) {
-                    val value = (minVal + p * stepVal).snap()
                     if (fromUser) {
-                        set(value)
-                        valueView.text = formatValue(value, stepVal) + " $unit"
+                        set(valueAt(p))
+                        val normalizedProgress = progressFor(get())
+                        b?.let { bar ->
+                            if (bar.progress != normalizedProgress) bar.progress = normalizedProgress
+                        }
+                        showValue(valueAt(normalizedProgress))
                     }
                 }
                 override fun onStartTrackingTouch(b: SeekBar?) {}
-                override fun onStopTrackingTouch(b: SeekBar?) {}
+                override fun onStopTrackingTouch(b: SeekBar?) {
+                    refreshSliderBindings()
+                }
             })
         }
+        sliderBindings += SliderBinding(
+            bar = bar,
+            valueView = valueView,
+            labelText = labelText,
+            minValue = minVal,
+            maxValue = maxVal,
+            step = stepVal.coerceAtLeast(0.000001),
+            unit = unit,
+            get = get,
+        )
         content().addView(labelView(labelText, help))
         content().addView(valueView)
         content().addView(bar)
         content().addView(hintView)
     }
 
-    private fun text(labelText: String, get: () -> String, set: (String) -> Unit, help: String? = null) {
+    private fun refreshSliderBindings() {
+        sliderBindings.forEach { binding ->
+            val progress = (((binding.get() - binding.minValue) / binding.step).roundToInt())
+                .coerceIn(0, binding.bar.max)
+            binding.bar.progress = progress
+            val value = snapToStep(binding.minValue + progress * binding.step, binding.step)
+                .coerceIn(binding.minValue, binding.maxValue)
+            binding.valueView.text = formatValue(value, binding.step) +
+                if (binding.unit.isBlank()) "" else " ${binding.unit}"
+            binding.bar.contentDescription = "${binding.labelText}, ${binding.valueView.text}"
+        }
+    }
+
+    private fun text(
+        labelText: String,
+        get: () -> String,
+        set: (String) -> Unit,
+        help: String? = null,
+        inputType: Int = InputType.TYPE_CLASS_TEXT,
+        validator: ((String) -> String?)? = null,
+    ) {
         content().addView(labelView(labelText, help))
         content().addView(EditText(this).apply {
             contentDescription = labelText
+            setSingleLine(true)
+            this.inputType = inputType
             setText(get())
-            setOnFocusChangeListener { _, hasFocus -> if (!hasFocus) set(text.toString()) }
+            setOnFocusChangeListener { _, hasFocus ->
+                if (hasFocus) {
+                    error = null
+                } else {
+                    val raw = text.toString()
+                    val validationError = validator?.invoke(raw)
+                    error = validationError
+                    if (validationError == null) {
+                        set(raw)
+                        setText(get())
+                    }
+                }
+            }
         })
     }
 
-    private fun Double.snap(): Double {
-        // Integer-valued values (e.g. 5.0) render as whole numbers;
-        // fractional-only values (e.g. 0.3) keep one decimal place.
-        val decimals = if (this == this.toLong().toDouble()) 0 else if (this < 1.0) 2 else 1
-        return java.lang.String.format(java.util.Locale.US, "%.${decimals}f", this).toDouble()
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).roundToInt()
+
+    private fun displayOption(value: String): String = when (value) {
+        "KILOMETERS" -> "Kilometers"
+        "MILES" -> "Miles"
+        "MIN_PER_KM" -> "min/km"
+        "MIN_PER_MILE" -> "min/mi"
+        "PACE" -> "Pace"
+        "SPEED" -> "Speed"
+        "DISTANCE" -> "Distance"
+        "TIME" -> "Time"
+        "DURATION" -> "Duration"
+        "RACE" -> "Race"
+        else -> if (value == value.uppercase()) {
+            value.lowercase().replace('_', ' ').replaceFirstChar { it.uppercase() }
+        } else value
     }
 
+    private fun stepDecimals(step: Double): Int =
+        java.math.BigDecimal.valueOf(step).stripTrailingZeros().scale().coerceIn(0, 6)
+
+    private fun snapToStep(value: Double, step: Double): Double =
+        java.math.BigDecimal.valueOf(value)
+            .setScale(stepDecimals(step), java.math.RoundingMode.HALF_UP)
+            .toDouble()
+
     internal fun formatValue(value: Double, step: Double): String {
-        // Integer-valued values (e.g. 5.0) render as whole numbers;
-        // fractional-only values (e.g. 0.3) keep one decimal place.
-        val decimals = if (value == value.toLong().toDouble()) 0 else if (value < 1.0) 2 else 1
-        return java.lang.String.format(java.util.Locale.US, "%.${decimals}f", value)
+        val decimals = stepDecimals(step)
+        val formatted = Units.formatLocale("%.${decimals}f", value)
+        return if (decimals == 0) formatted else formatted.trimEnd('0').trimEnd('.')
     }
 
     /** Render a number without needless decimals (5.0 -> "5", 0.3 -> "0.3"). */
     internal fun fmtNum(n: Double): String =
-        if (n == n.toLong().toDouble()) java.lang.String.format(java.util.Locale.US, "%.0f", n)
-        else java.lang.String.format(java.util.Locale.US, "%.1f", n)
+        if (n == n.toLong().toDouble()) Units.formatLocale("%.0f", n)
+        else Units.formatLocale("%.1f", n)
 
     private fun formatTimestamp(ms: Long): String =
         if (ms == 0L) "never"

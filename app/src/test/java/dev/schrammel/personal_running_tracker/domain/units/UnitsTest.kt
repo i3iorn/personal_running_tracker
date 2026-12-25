@@ -19,6 +19,13 @@ class UnitsTest {
     }
 
     @Test
+    fun `distance conversion round trips in both unit systems`() {
+        assertEquals(5000.0, Units.metersFromDistance(5.0, "KILOMETERS"), 1e-9)
+        assertEquals(1609.344, Units.metersFromDistance(1.0, "MILES"), 1e-6)
+        assertEquals(1.0, Units.distance(Units.metersFromDistance(1.0, "MILES"), "MILES"), 1e-6)
+    }
+
+    @Test
     fun `speed converts m per s to kmh and mph`() {
         assertEquals(36.0, Units.speed(10.0, "KILOMETERS"), 1e-6)
         assertEquals(22.3694, Units.speed(10.0, "MILES"), 1e-3)
@@ -36,6 +43,13 @@ class UnitsTest {
     fun `paceText formats mss with clamping`() {
         assertEquals("5:00", Units.paceText(0.3, "MIN_PER_KM"))
         assertEquals("0:00", Units.paceText(-0.5, "MIN_PER_KM")) // negative clamps to 0:00
+    }
+
+    @Test
+    fun `elapsed time stays compact until hours and then includes hours`() {
+        assertEquals("59:59", Units.elapsedText(3_599))
+        assertEquals("1:00:00", Units.elapsedText(3_600))
+        assertEquals("1d 00:00:00", Units.elapsedText(86_400))
     }
 
     @Test

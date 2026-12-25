@@ -17,6 +17,12 @@ Project conventions to obey (from TrackingPreferences.kt, SettingsActivity.kt):
 
 ## Completed (as of 2026-12-04)
 
+### UX/UI polish (2026-12-25)
+- Applied the shared app-lock gate to targets, goals, laps, safety contacts, routes, offline maps, suggested routes, and heatmaps; fixed biometric re-lock state handling.
+- Improved dark-theme contrast, settings validation and slider behavior, expert-search gating, accessible control labels, and non-dismissing form validation.
+- Made main/run-detail layouts scroll safely, removed per-second live-region chatter, preserved unsaved map drafts, and added explicit target/goal delete actions.
+- Aligned visible units, durations, chart labels, PR rows, and target/goal labels; added regression coverage for these flows.
+
 ### Phase 0 — Schema & Settings Groundwork
 - Room migrations 5→6→7 with 8 new tables: targets, goals, laps, routes, route_points, safety_contacts, run_photos
 - New columns on runs: activityType (default OUTDOOR_RUN), feelRating (nullable)

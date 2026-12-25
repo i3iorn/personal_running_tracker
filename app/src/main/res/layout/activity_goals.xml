@@ -56,7 +56,7 @@
             android:gravity="center"
             android:paddingStart="32dp"
             android:paddingEnd="32dp"
-            android:text="No goals yet.\nTap + to track a weekly or monthly goal."
+            android:text="No goals yet.\nTap + to create a goal."
             android:textColor="@color/rt_on_surface_variant"
             android:textSize="15sp" />
 

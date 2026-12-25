@@ -21,6 +21,10 @@ import dev.schrammel.personal_running_tracker.domain.stats.StatisticsEngine
 import dev.schrammel.personal_running_tracker.domain.stats.StreakCalculator
 import dev.schrammel.personal_running_tracker.domain.stats.StreakSummary
 import dev.schrammel.personal_running_tracker.domain.stats.Totals
+import dev.schrammel.personal_running_tracker.domain.stats.GoalEngine
+import dev.schrammel.personal_running_tracker.domain.stats.TargetTracker
+import dev.schrammel.personal_running_tracker.domain.stats.TargetGoalPresentation
+import dev.schrammel.personal_running_tracker.domain.units.Units
 import dev.schrammel.personal_running_tracker.model.TimeRange
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -79,10 +83,12 @@ class StatisticsActivity : AppLockActivity() {
                 val previous = previousWindowTotals(allRuns, selectedRange, now)
                 val comparison = previous?.let { StatisticsEngine.compare(totals, it) }
 
-                val rolling = StatisticsEngine.rollingDistance(allRuns, prefs().rollingWindowDays, now)
-                val trends = StatisticsEngine.weeklyTrends(allRuns, prefs().chartWeeks, now)
-                val distribution = StatisticsEngine.distanceDistribution(allRuns)
                 val prefs = prefs()
+                val rolling = StatisticsEngine.rollingDistance(allRuns, prefs.rollingWindowDays, now)
+                val trends = StatisticsEngine.weeklyTrends(allRuns, prefs.chartWeeks, now)
+                val distribution = StatisticsEngine.distanceDistribution(
+                    allRuns, distanceUnit = prefs.distanceUnit.name,
+                )
                 val fitness = dev.schrammel.personal_running_tracker.domain.stats.FitnessFreshnessCalculator.compute(
                     allRuns, now, prefs.fitnessDecayDays, prefs.fatigueDecayDays, prefs.gapCoefficient)
                 val paceZoneTotals = mutableMapOf<Int, Long>()
@@ -97,10 +103,12 @@ class StatisticsActivity : AppLockActivity() {
                         }
                 }
                 val targetProgress = db.targetDao().getAll().map { target ->
-                    "${target.kind}: ${(dev.schrammel.personal_running_tracker.domain.stats.TargetTracker(target).progress(allRuns, now).coerceIn(0.0, 1.0) * 100).toInt()}%"
+                    val progress = (TargetTracker(target).progress(allRuns, now).coerceIn(0.0, 1.0) * 100).toInt()
+                    "${TargetGoalPresentation.kindLabel(target.kind)} ${TargetGoalPresentation.formatValue(target.kind, target.targetValue)}: $progress%"
                 }
                 val goalProgress = db.goalDao().getAll().map { goal ->
-                    "${goal.period.lowercase()}: ${(dev.schrammel.personal_running_tracker.domain.stats.GoalEngine(goal).progress(allRuns, now).coerceIn(0.0, 1.0) * 100).toInt()}%"
+                    val progress = (GoalEngine(goal).progress(allRuns, now).coerceIn(0.0, 1.0) * 100).toInt()
+                    "${goal.period.lowercase().replaceFirstChar { it.uppercase() }} ${TargetGoalPresentation.kindLabel(goal.kind)} ${TargetGoalPresentation.formatValue(goal.kind, goal.targetValue)}: $progress%"
                 }
 
                 val streak = StreakCalculator.compute(allRuns.map { it.startTimestamp }, now)
@@ -132,14 +140,35 @@ class StatisticsActivity : AppLockActivity() {
                 (1..5).joinToString("  ") { "Z$it ${computed.paceZones[it] ?: 0}s" }
             findViewById<TextView>(R.id.targetsGoalsProgressText).text = computed.targetGoalProgress
 
+            val uiPrefs = prefs()
+            fun distanceText(meters: Double) = Units.formatLocale(
+                "%.1f %s",
+                Units.distance(meters, uiPrefs.distanceUnit.name),
+                Units.distanceLabel(uiPrefs.distanceUnit.name),
+            )
+            fun paceText(secondsPerKm: Double) =
+                Units.paceText(secondsPerKm / 1000.0, uiPrefs.paceUnit.name) + " " + Units.paceLabel(uiPrefs.paceUnit.name)
+
+            findViewById<TextView>(R.id.rollingChartTitle).text =
+                "ROLLING ${uiPrefs.rollingWindowDays}-DAY DISTANCE"
+            findViewById<TextView>(R.id.weeklyDistanceChartTitle).text =
+                "WEEKLY DISTANCE (LAST ${uiPrefs.chartWeeks} WEEKS)"
             val charts = findViewById<dev.schrammel.personal_running_tracker.view.BarChartView>(R.id.rollingChart)
             charts.setValues(computed.rolling)
-            findViewById<dev.schrammel.personal_running_tracker.view.BarChartView>(R.id.weeklyDistanceChart)
-                .setValues(computed.trends.map { it.second.toFloat() })
-            val paceBars = computed.trends.map { it.third }.filter { it > 0 }
-            val maxPace = paceBars.maxOrNull() ?: 1.0
-            findViewById<dev.schrammel.personal_running_tracker.view.BarChartView>(R.id.weeklyPaceChart)
-                .setValues(computed.trends.map { if (it.third > 0) (maxPace - it.third + maxPace * 0.1).toFloat() else 0f })
+            charts.contentDescription = "Rolling distance chart. " + computed.rolling.mapIndexed { index, value ->
+                "Point ${index + 1}: ${distanceText(value.toDouble())}"
+            }.joinToString("; ").ifBlank { "No data" }
+            val weeklyDistanceChart = findViewById<dev.schrammel.personal_running_tracker.view.BarChartView>(R.id.weeklyDistanceChart)
+            weeklyDistanceChart.setValues(computed.trends.map { it.second.toFloat() })
+            weeklyDistanceChart.contentDescription = "Weekly distance chart. " + computed.trends.mapIndexed { index, trend ->
+                "Week ${index + 1}: ${distanceText(trend.second)}"
+            }.joinToString("; ").ifBlank { "No data" }
+            val weeklyPaceChart = findViewById<dev.schrammel.personal_running_tracker.view.BarChartView>(R.id.weeklyPaceChart)
+            weeklyPaceChart.setValues(computed.trends.map { if (it.third > 0) it.third.toFloat() else 0f })
+            weeklyPaceChart.contentDescription = "Weekly average pace chart. Lower bars are faster. " +
+                computed.trends.mapIndexed { index, trend ->
+                    "Week ${index + 1}: ${if (trend.third > 0) paceText(trend.third) else "No data"}"
+                }.joinToString("; ").ifBlank { "No data" }
             findViewById<TextView>(R.id.distributionText).text =
                 computed.distribution.joinToString("\n") { fmtUs("%-10s %d", it.first, it.second) }
 
@@ -174,77 +203,71 @@ class StatisticsActivity : AppLockActivity() {
         range: TimeRange,
         now: Long,
     ): Totals? {
-        val day = 86_400_000L
-        return when (range) {
-            TimeRange.LAST_7_DAYS, TimeRange.LAST_30_DAYS, TimeRange.LAST_90_DAYS, TimeRange.LAST_365_DAYS -> {
-                val len = when (range) {
-                    TimeRange.LAST_7_DAYS -> 7 * day
-                    TimeRange.LAST_30_DAYS -> 30 * day
-                    TimeRange.LAST_90_DAYS -> 90 * day
-                    else -> 365 * day
-                }
-                StatisticsEngine.totals(
-                    allRuns.filter { it.startTimestamp in (now - 2 * len) until (now - len) }, now
-                )
-            }
-            TimeRange.CURRENT_WEEK -> StatisticsEngine.totals(
-                allRuns.filter { it.startTimestamp in ((now - 14 * day)) until (now - 7 * day) }, now
-            )
-            TimeRange.CURRENT_MONTH -> StatisticsEngine.totals(
-                allRuns.filter { it.startTimestamp in ((now - 61 * day)) until (now - 30 * day) }, now
-            )
-            TimeRange.CURRENT_YEAR -> StatisticsEngine.totals(
-                allRuns.filter { it.startTimestamp in ((now - 730 * day)) until (now - 365 * day) }, now
-            )
-            else -> null
-        }
+        val bounds = StatisticsEngine.previousRangeBounds(range, now) ?: return null
+        return StatisticsEngine.totals(
+            allRuns.filter { it.startTimestamp in bounds.first until bounds.second },
+            now,
+        )
     }
 
     /** Best times from the incremental PR cache; falls back to a full scan
      *  when the cache is empty (e.g. data recorded before the cache existed). */
     private suspend fun computePersonalRecords(db: AppDatabase): String {
         val prefs = dev.schrammel.personal_running_tracker.settings.TrackingPreferences(this)
+        val units = dev.schrammel.personal_running_tracker.domain.units.Units
         val targets = prefs.prDistanceKmList.split(",")
             .mapNotNull { it.trim().toDoubleOrNull() }
             .filter { it > 0 }
             .map { it * 1000.0 }
         if (targets.isEmpty()) return "No PR distances configured"
 
-        val cache = db.personalRecordCacheDao().getAll()
-        if (cache.isNotEmpty()) {
-            return targets.mapNotNull { t ->
-                cache.firstOrNull { it.distanceMeters == t }?.let {
-                    fmtUs("%5.1f km  %d:%02d", t / 1000.0, it.bestSeconds / 60, it.bestSeconds % 60)
-                }
-            }.joinToString("\n")
-        }
-
-        // Cache miss: full scan, then warm the cache so future opens are O(1)
         val best = mutableMapOf<Double, PersonalRecord>()
-        val runs = db.runDao().observeAllRuns().first()
-        for (run in runs) {
-            val points = db.gpsDao().getGpsForRun(run.id).map {
-                GpsPoint(it.latitude, it.longitude, it.altitudeMeters, it.timestamp)
-            }
-            for (target in targets) {
-                val pr = StatisticsEngine.bestTimeForDistance(points, target, run.id)
-                if (pr != null) {
-                    val cur = best[target]
-                    if (cur == null || pr.bestSeconds < cur.bestSeconds) best[target] = pr
-                }
-            }
-        }
-        best.forEach { (target, pr) ->
-            db.personalRecordCacheDao().upsert(
-                dev.schrammel.personal_running_tracker.data.PersonalRecordCache(
-                    distanceMeters = target, bestSeconds = pr.bestSeconds,
-                    runId = pr.runId, updatedAt = System.currentTimeMillis())
+        db.personalRecordCacheDao().getAll().forEach { row ->
+            best[row.distanceMeters] = PersonalRecord(
+                distanceMeters = row.distanceMeters,
+                bestSeconds = row.bestSeconds,
+                paceSecondsPerKm = 0.0,
+                runId = row.runId,
             )
         }
-        if (best.isEmpty()) return "No GPS data yet"
-        return targets.mapNotNull { t ->
-            best[t]?.let { fmtUs("%5.1f km  %d:%02d", t / 1000.0, it.bestSeconds / 60, it.bestSeconds % 60) }
-        }.joinToString("\n")
+        val missing = targets.filter { it !in best }
+        if (missing.isNotEmpty()) {
+            val runs = db.runDao().observeAllRuns().first()
+            for (run in runs) {
+                val points = db.gpsDao().getGpsForRun(run.id).map {
+                    GpsPoint(it.latitude, it.longitude, it.altitudeMeters, it.timestamp)
+                }
+                for (target in missing) {
+                    val pr = StatisticsEngine.bestTimeForDistance(points, target, run.id)
+                    if (pr != null) {
+                        val current = best[target]
+                        if (current == null || pr.bestSeconds < current.bestSeconds) best[target] = pr
+                    }
+                }
+            }
+            for (target in missing) {
+                val pr = best[target] ?: continue
+                db.personalRecordCacheDao().upsert(
+                    dev.schrammel.personal_running_tracker.data.PersonalRecordCache(
+                        distanceMeters = target,
+                        bestSeconds = pr.bestSeconds,
+                        runId = pr.runId,
+                        updatedAt = System.currentTimeMillis(),
+                    )
+                )
+            }
+        }
+
+        fun formatTarget(target: Double): String {
+            val label = units.formatLocale(
+                "%.1f %s",
+                units.distance(target, prefs.distanceUnit.name),
+                units.distanceLabel(prefs.distanceUnit.name),
+            )
+            val pr = best[target] ?: return "$label  No GPS data"
+            return "$label  ${units.elapsedText(pr.bestSeconds)}"
+        }
+        return targets.joinToString("\n") { formatTarget(it) }
     }
 
     private fun formatTotals(t: Totals): String {
@@ -282,10 +305,14 @@ class StatisticsActivity : AppLockActivity() {
     private fun formatComparison(c: Comparison): String {
         fun pct(v: Double?): String = if (v == null) "n/a" else fmtUs("%+.1f%%", v)
         val prefs = dev.schrammel.personal_running_tracker.settings.TrackingPreferences(this)
+        val units = dev.schrammel.personal_running_tracker.domain.units.Units
         val displayMode = prefs.speedDisplayMode.name
         return buildString {
             append("vs previous period\n")
-            append(fmtUs("Distance: %+.1f km (%s)\n", c.absoluteDeltaDistanceMeters / 1000.0, pct(c.percentDeltaDistance)))
+            append(fmtUs("Distance: %+.1f %s (%s)\n",
+                units.distance(c.absoluteDeltaDistanceMeters, prefs.distanceUnit.name),
+                units.distanceLabel(prefs.distanceUnit.name),
+                pct(c.percentDeltaDistance)))
             append(fmtUs("Runs:     %+d (%s)\n", c.absoluteDeltaRuns, pct(c.percentDeltaRuns)))
             append(fmtUs("Time:     %+.0f min (%s)\n", c.absoluteDeltaSeconds / 60.0, pct(c.percentDeltaSeconds)))
             // Show only the primary metric delta the user prefers (PACE or SPEED).

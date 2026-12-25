@@ -96,6 +96,26 @@ class OfflineMapManager(context: Context) {
         }
     }
 
+    /** Returns the region object so observers can be reattached after activity recreation. */
+    suspend fun getRegion(regionId: Long): Result<OfflineRegion?> =
+        suspendCancellableCoroutine { continuation ->
+            manager.getOfflineRegion(regionId, object : OfflineManager.GetOfflineRegionCallback {
+                override fun onRegion(offlineRegion: OfflineRegion) {
+                    if (continuation.isActive) continuation.resume(Result.success(offlineRegion))
+                }
+
+                override fun onRegionNotFound() {
+                    if (continuation.isActive) continuation.resume(Result.success(null))
+                }
+
+                override fun onError(error: String) {
+                    if (continuation.isActive) {
+                        continuation.resume(Result.failure(IllegalStateException(error)))
+                    }
+                }
+            })
+        }
+
     /** Returns null when the region no longer exists on disk. */
     suspend fun getStatus(regionId: Long): Result<OfflineRegionStatus?> =
         suspendCancellableCoroutine { continuation ->

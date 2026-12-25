@@ -38,6 +38,8 @@ import dev.schrammel.personal_running_tracker.domain.route.RouteFingerprint
 import dev.schrammel.personal_running_tracker.domain.route.RouteMatchCandidate
 import dev.schrammel.personal_running_tracker.domain.route.RouteMatcher
 import dev.schrammel.personal_running_tracker.domain.route.RoutePoint
+import dev.schrammel.personal_running_tracker.domain.units.Units
+import dev.schrammel.personal_running_tracker.settings.TrackingPreferences
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -91,7 +93,6 @@ class RunDetailActivity : AppLockActivity() {
         mapView = findViewById(R.id.mapView)
         statsText = findViewById(R.id.detailStats)
         splitsText = findViewById(R.id.splitsText)
-        splitsText.movementMethod = android.text.method.ScrollingMovementMethod()
         mapView.onCreate(savedInstanceState)
         findViewById<com.google.android.material.button.MaterialButton>(R.id.backButton)
             .setOnClickListener { finish() }
@@ -118,11 +119,41 @@ class RunDetailActivity : AppLockActivity() {
             val photos = withContext(Dispatchers.IO) { db.runPhotoDao().getPhotosForRun(runId) }
             renderRunPhotos(photos)
             replayFixes = gps
+            val hasRoute = gps.size >= 2
+            val routeVisibility = if (hasRoute) android.view.View.VISIBLE else android.view.View.GONE
+            listOf(
+                R.id.distanceProfileLabel,
+                R.id.distanceProfileChart,
+                R.id.speedProfileLabel,
+                R.id.speedProfileChart,
+                R.id.replayButton,
+                R.id.mapView,
+                R.id.routeReliabilityLegend,
+            ).forEach { viewId -> findViewById<android.view.View>(viewId).visibility = routeVisibility }
+            findViewById<android.view.View>(R.id.noRouteText).visibility =
+                if (hasRoute) android.view.View.GONE else android.view.View.VISIBLE
             val chartValues = withContext(Dispatchers.Default) { makeChartValues(gps) }
-            findViewById<dev.schrammel.personal_running_tracker.view.BarChartView>(R.id.distanceProfileChart)
-                .setValues(chartValues.first)
-            findViewById<dev.schrammel.personal_running_tracker.view.BarChartView>(R.id.speedProfileChart)
-                .setValues(chartValues.second)
+            val chartPrefs = TrackingPreferences(this@RunDetailActivity)
+            val distanceChart = findViewById<dev.schrammel.personal_running_tracker.view.BarChartView>(R.id.distanceProfileChart)
+            distanceChart.setValues(chartValues.first)
+            distanceChart.contentDescription = "Cumulative distance profile. " + chartValues.first.mapIndexed { index, value ->
+                val distance = Units.formatLocale(
+                    "%.1f %s",
+                    Units.distance(value.toDouble(), chartPrefs.distanceUnit.name),
+                    Units.distanceLabel(chartPrefs.distanceUnit.name),
+                )
+                "Point ${index + 1}: $distance"
+            }.joinToString("; ").ifBlank { "No data" }
+            val speedChart = findViewById<dev.schrammel.personal_running_tracker.view.BarChartView>(R.id.speedProfileChart)
+            speedChart.setValues(chartValues.second)
+            speedChart.contentDescription = "GPS speed profile. " + chartValues.second.mapIndexed { index, value ->
+                val speed = Units.formatLocale(
+                    "%.1f %s",
+                    Units.speed(value.toDouble(), chartPrefs.distanceUnit.name),
+                    Units.speedLabel(chartPrefs.distanceUnit.name),
+                )
+                "Point ${index + 1}: $speed"
+            }.joinToString("; ").ifBlank { "No data" }
             findViewById<com.google.android.material.button.MaterialButton>(R.id.replayButton)
                 .isEnabled = gps.size > 1
             val splits = withContext(Dispatchers.IO) { db.splitDao().getSplitsForRun(runId) }
@@ -205,29 +236,35 @@ class RunDetailActivity : AppLockActivity() {
                 val matchedText = withContext(Dispatchers.IO) { buildMatchedActivities(db, it, gps) }
                 findViewById<TextView>(R.id.matchedActivitiesText).text = matchedText
             }
-            splitsText.text = if (splits.isEmpty()) "No splits recorded" else {
-                val prefs = dev.schrammel.personal_running_tracker.settings.TrackingPreferences(this@RunDetailActivity)
-                val units = dev.schrammel.personal_running_tracker.domain.units.Units
-                // Compact mode for very long runs (ultra #8): show every 5th split + the last
-                val shown = if (splits.size > 20)
-                    splits.filterIndexed { i, _ -> (i + 1) % 5 == 0 || i == splits.size - 1 }
-                else splits
-                val splitLines = shown.joinToString("\n") { s ->
-                    fmtUs("Split %d: %.2f %s in %d:%02d (%.1f %s, %+d m)", 
-                        s.splitNumber,
-                        units.distance(s.distanceMeters, prefs.distanceUnit.name),
-                        units.distanceLabel(prefs.distanceUnit.name),
-                        s.durationSeconds / 60, s.durationSeconds % 60,
-                        units.speed(s.averageSpeedMetersPerSecond, prefs.distanceUnit.name),
-                        units.speedLabel(prefs.distanceUnit.name),
-                        s.elevationChangeMeters.toInt(),
-                    )
+            val markers = withContext(Dispatchers.IO) { db.runEventDao().getEventsForRun(runId) }
+            val markerLines = markers.joinToString("\n") { m ->
+                val fmt = java.text.SimpleDateFormat("HH:mm", java.util.Locale.US)
+                fmtUs("• %s at %s", m.label, fmt.format(java.util.Date(m.timestamp)))
+            }
+            splitsText.text = buildString {
+                if (splits.isEmpty()) {
+                    append("No splits recorded")
+                } else {
+                    val prefs = dev.schrammel.personal_running_tracker.settings.TrackingPreferences(this@RunDetailActivity)
+                    // Compact mode for very long runs (ultra #8): show every 5th split + the last
+                    val shown = if (splits.size > 20)
+                        splits.filterIndexed { i, _ -> (i + 1) % 5 == 0 || i == splits.size - 1 }
+                    else splits
+                    append(shown.joinToString("\n") { s ->
+                        fmtUs("Split %d: %.2f %s in %s (%.1f %s, %+d m)",
+                            s.splitNumber,
+                            Units.distance(s.distanceMeters, prefs.distanceUnit.name),
+                            Units.distanceLabel(prefs.distanceUnit.name),
+                            Units.durationText(s.durationSeconds),
+                            Units.speed(s.averageSpeedMetersPerSecond, prefs.distanceUnit.name),
+                            Units.speedLabel(prefs.distanceUnit.name),
+                            s.elevationChangeMeters.toInt(),
+                        )
+                    })
                 }
-                val markers = withContext(Dispatchers.IO) { db.runEventDao().getEventsForRun(runId) }
-                if (markers.isEmpty()) splitLines
-                else splitLines + "\n" + markers.joinToString("\n") { m ->
-                    val fmt = java.text.SimpleDateFormat("HH:mm", java.util.Locale.US)
-                    fmtUs("• %s at %s", m.label, fmt.format(java.util.Date(m.timestamp)))
+                if (markerLines.isNotEmpty()) {
+                    if (length > 0) append("\n")
+                    append(markerLines)
                 }
             }
 
@@ -380,19 +417,22 @@ class RunDetailActivity : AppLockActivity() {
         val units = dev.schrammel.personal_running_tracker.domain.units.Units
         val lines = matches.map { match ->
             val paceDelta = match.paceDeltaSecondsPerKm
+            val paceDeltaDisplay = units.paceSecondsPerUnit(paceDelta / 1000.0, prefs.paceUnit.name)
+            val paceUnitLabel = units.paceLabel(prefs.paceUnit.name)
             val paceNote = when {
                 abs(paceDelta) < 1.0 -> "even pace"
-                paceDelta > 0.0 -> String.format(Locale.US, "prior %.0f s/km faster", paceDelta)
-                else -> String.format(Locale.US, "prior %.0f s/km slower", -paceDelta)
+                paceDelta > 0.0 -> fmtUs("prior %.0f s%s faster", paceDeltaDisplay, paceUnitLabel)
+                else -> fmtUs("prior %.0f s%s slower", -paceDeltaDisplay, paceUnitLabel)
             }
+            val distanceDelta = units.distance(match.distanceDeltaMeters, prefs.distanceUnit.name)
+            val distanceUnitLabel = units.distanceLabel(prefs.distanceUnit.name)
             val distanceNote = when {
                 abs(match.distanceDeltaMeters) < 50.0 -> ""
                 match.distanceDeltaMeters > 0.0 ->
-                    String.format(Locale.US, " · today %+.0f m longer", match.distanceDeltaMeters)
-                else -> String.format(Locale.US, " · today %+.0f m shorter", match.distanceDeltaMeters)
+                    fmtUs(" · today %+.1f %s longer", distanceDelta, distanceUnitLabel)
+                else -> fmtUs(" · today %+.1f %s shorter", distanceDelta, distanceUnitLabel)
             }
-            String.format(
-                Locale.US,
+            fmtUs(
                 "• %s · %.2f %s · %s · %s%s",
                 dateFormat.format(Date(match.startTimestampMs)),
                 units.distance(match.distanceMeters, prefs.distanceUnit.name),
@@ -451,27 +491,42 @@ class RunDetailActivity : AppLockActivity() {
     private fun showEditDialog(db: AppDatabase, runId: Long) {
         lifecycleScope.launch {
             val run = withContext(Dispatchers.IO) { db.runDao().getRunById(runId) } ?: return@launch
+            val prefs = TrackingPreferences(this@RunDetailActivity)
             val container = android.widget.LinearLayout(this@RunDetailActivity).apply {
                 orientation = android.widget.LinearLayout.VERTICAL
-                setPadding(48, 24, 48, 0)
+                val padding = (24 * resources.displayMetrics.density).toInt()
+                setPadding(padding * 2, padding, padding * 2, 0)
             }
             val distanceInput = android.widget.EditText(this@RunDetailActivity).apply {
-                hint = "Distance (km)"
-                setText(fmtUs("%.2f", run.distanceMeters / 1000.0))
+                hint = "Distance (${Units.distanceLabel(prefs.distanceUnit.name)})"
+                contentDescription = hint
+                inputType = android.text.InputType.TYPE_CLASS_NUMBER or
+                    android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
+                setText(Units.formatLocale("%.2f", Units.distance(run.distanceMeters, prefs.distanceUnit.name)))
             }
             val notesInput = android.widget.EditText(this@RunDetailActivity).apply {
                 hint = "Notes"
+                contentDescription = "Notes"
                 setText(run.notes)
             }
             container.addView(distanceInput)
             container.addView(notesInput)
-            androidx.appcompat.app.AlertDialog.Builder(this@RunDetailActivity)
+            val dialog = androidx.appcompat.app.AlertDialog.Builder(this@RunDetailActivity)
                 .setTitle("Edit run")
                 .setView(container)
-                .setPositiveButton("Save") { _, _ ->
-                    val km = distanceInput.text.toString().toDoubleOrNull() ?: return@setPositiveButton
+                .setPositiveButton("Save", null)
+                .setNegativeButton("Cancel", null)
+                .create()
+            dialog.setOnShowListener {
+                dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                    val displayDistance = distanceInput.text.toString().toDoubleOrNull()
+                    if (displayDistance == null || displayDistance <= 0.0) {
+                        distanceInput.error = "Enter a positive distance"
+                        return@setOnClickListener
+                    }
+                    distanceInput.error = null
+                    val newDistance = Units.metersFromDistance(displayDistance, prefs.distanceUnit.name)
                     lifecycleScope.launch(Dispatchers.IO) {
-                        val newDistance = km * 1000.0
                         // Snapshot before editing (ultra #11): original values stay recoverable
                         run {
                             val dir = java.io.File(getExternalFilesDir(null), "export/edits").apply { mkdirs() }
@@ -496,9 +551,10 @@ class RunDetailActivity : AppLockActivity() {
                         )
                         db.runDao().updateRun(updated)
                     }
+                    dialog.dismiss()
                 }
-                .setNegativeButton("Cancel", null)
-                .show()
+            }
+            dialog.show()
         }
     }
 
@@ -660,14 +716,22 @@ class RunDetailActivity : AppLockActivity() {
 
     private fun deleteRun(db: AppDatabase, runId: Long) {
         lifecycleScope.launch {
-            withContext(Dispatchers.IO) {
+            val error = withContext(Dispatchers.IO) {
                 runCatching {
                     val photos = db.runPhotoDao().getPhotosForRun(runId)
                     RunRepository(db).deleteRunCascade(runId)
                     photos.forEach { photo -> runCatching { File(photo.filePath).delete() } }
-                }
+                }.exceptionOrNull()
             }
-            finish()
+            if (error == null) {
+                finish()
+            } else {
+                android.widget.Toast.makeText(
+                    this@RunDetailActivity,
+                    "Could not delete run: ${error.message}",
+                    android.widget.Toast.LENGTH_LONG,
+                ).show()
+            }
         }
     }
 
@@ -721,6 +785,7 @@ class RunDetailActivity : AppLockActivity() {
     override fun onStop() {
         replayRunning = false
         replayHandler.removeCallbacks(replayTick)
+        findViewById<com.google.android.material.button.MaterialButton>(R.id.replayButton).text = "Replay route"
         mapView.onStop()
         super.onStop()
     }

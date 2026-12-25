@@ -7,7 +7,6 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.*
 import androidx.appcompat.app.AlertDialog
-import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import dev.schrammel.personal_running_tracker.data.AppDatabase
 import dev.schrammel.personal_running_tracker.data.SafetyContactEntity
@@ -15,7 +14,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-class SafetyContactsActivity : AppCompatActivity() {
+class SafetyContactsActivity : AppLockActivity() {
     private lateinit var db: AppDatabase
     private lateinit var adapter: ContactAdapter
     private val contacts = mutableListOf<SafetyContactEntity>()

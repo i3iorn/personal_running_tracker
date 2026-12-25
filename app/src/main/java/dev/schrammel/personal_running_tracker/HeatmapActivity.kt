@@ -3,12 +3,12 @@ package dev.schrammel.personal_running_tracker
 import android.app.Application
 import android.os.Bundle
 import android.widget.TextView
-import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import dev.schrammel.personal_running_tracker.data.AppDatabase
 import dev.schrammel.personal_running_tracker.domain.heatmap.HeatmapCell
 import dev.schrammel.personal_running_tracker.domain.heatmap.HeatmapGridBuilder
 import dev.schrammel.personal_running_tracker.domain.route.RoutePoint
+import dev.schrammel.personal_running_tracker.domain.units.Units
 import dev.schrammel.personal_running_tracker.settings.TrackingPreferences
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -39,7 +39,7 @@ import java.util.Locale
  * Personal heatmap: every stored GPS fix is aggregated into a metric grid and
  * drawn as circles whose size/opacity scale with visit density.
  */
-class HeatmapActivity : AppCompatActivity() {
+class HeatmapActivity : AppLockActivity() {
 
     private companion object {
         const val STYLE_URL = "https://demotiles.maplibre.org/style.json"
@@ -94,9 +94,8 @@ class HeatmapActivity : AppCompatActivity() {
             statusText.text = if (grid.isEmpty) {
                 "No GPS data yet. Record an outdoor run to start building your heatmap."
             } else {
-                String.format(
-                    Locale.US,
-                    "%d GPS points · %d cells · %.0f m cells · brighter = more visits",
+                Units.formatLocale(
+                    "%d GPS points · %d cells · %.0f m cells · brighter = more GPS fixes",
                     grid.pointCount,
                     grid.cells.size,
                     grid.cellSizeMeters,

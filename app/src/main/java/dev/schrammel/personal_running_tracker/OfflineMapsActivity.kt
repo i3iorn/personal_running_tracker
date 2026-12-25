@@ -9,11 +9,11 @@ import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
-import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import dev.schrammel.personal_running_tracker.data.AppDatabase
 import dev.schrammel.personal_running_tracker.data.OfflineRegionEntity
 import dev.schrammel.personal_running_tracker.domain.offline.OfflineMapBounds
+import dev.schrammel.personal_running_tracker.domain.units.Units
 import dev.schrammel.personal_running_tracker.offline.OfflineMapManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -47,7 +47,7 @@ import kotlin.math.cos
  * offline use. Downloads run through MapLibre's OfflineManager; a local list of
  * regions is kept in Room so they can be inspected and deleted later.
  */
-class OfflineMapsActivity : AppCompatActivity() {
+class OfflineMapsActivity : AppLockActivity() {
 
     companion object {
         private const val STYLE_URL = "https://demotiles.maplibre.org/style.json"
@@ -59,6 +59,9 @@ class OfflineMapsActivity : AppCompatActivity() {
         private const val DEFAULT_MAX_ZOOM = 15
         private const val MAX_RECOMMENDED_TILES = 25_000L
         private const val BYTES_PER_TILE_ESTIMATE = 40_000.0
+        private const val STATE_SELECTION = "offline_selection"
+        private const val STATE_MIN_ZOOM = "offline_min_zoom"
+        private const val STATE_MAX_ZOOM = "offline_max_zoom"
     }
 
     private lateinit var mapView: MapView
@@ -76,6 +79,7 @@ class OfflineMapsActivity : AppCompatActivity() {
     private var style: Style? = null
     private var firstCorner: LatLng? = null
     private var secondCorner: LatLng? = null
+    private var downloadInProgress = false
 
     private lateinit var regionAdapter: ArrayAdapter<String>
     private val regions = mutableListOf<OfflineRegionEntity>()
@@ -95,6 +99,13 @@ class OfflineMapsActivity : AppCompatActivity() {
         maxZoomSeek = findViewById(R.id.maxZoomSeek)
         minZoomValue = findViewById(R.id.minZoomValue)
         maxZoomValue = findViewById(R.id.maxZoomValue)
+        findViewById<TextView>(R.id.minZoomLabel).labelFor = minZoomSeek.id
+        findViewById<TextView>(R.id.maxZoomLabel).labelFor = maxZoomSeek.id
+        minZoomSeek.contentDescription = "Minimum zoom"
+        maxZoomSeek.contentDescription = "Maximum zoom"
+        val touchHeight = (48 * resources.displayMetrics.density).toInt()
+        minZoomSeek.minimumHeight = touchHeight
+        maxZoomSeek.minimumHeight = touchHeight
         regionsList = findViewById(R.id.offlineRegionsList)
         downloadButton = findViewById(R.id.downloadRegionButton)
 
@@ -104,10 +115,17 @@ class OfflineMapsActivity : AppCompatActivity() {
             regions.getOrNull(position)?.let { confirmDelete(it) }
         }
 
-        minZoomSeek.progress = DEFAULT_MIN_ZOOM
-        maxZoomSeek.progress = DEFAULT_MAX_ZOOM
-        minZoomValue.text = DEFAULT_MIN_ZOOM.toString()
-        maxZoomValue.text = DEFAULT_MAX_ZOOM.toString()
+        val savedSelection = savedInstanceState?.getDoubleArray(STATE_SELECTION)
+        if (savedSelection != null) {
+            if (savedSelection.size >= 2) firstCorner = LatLng(savedSelection[0], savedSelection[1])
+            if (savedSelection.size >= 4) secondCorner = LatLng(savedSelection[2], savedSelection[3])
+        }
+        val minZoom = savedInstanceState?.getInt(STATE_MIN_ZOOM, DEFAULT_MIN_ZOOM) ?: DEFAULT_MIN_ZOOM
+        val maxZoom = savedInstanceState?.getInt(STATE_MAX_ZOOM, DEFAULT_MAX_ZOOM) ?: DEFAULT_MAX_ZOOM
+        minZoomSeek.progress = minZoom
+        maxZoomSeek.progress = maxZoom
+        minZoomValue.text = minZoom.toString()
+        maxZoomValue.text = maxZoom.toString()
         bindZoomControls()
 
         downloadButton.setOnClickListener { promptDownload() }
@@ -225,21 +243,21 @@ class OfflineMapsActivity : AppCompatActivity() {
 
     private fun updateSelectionInfo() {
         val bounds = currentBounds()
-        downloadButton.isEnabled = bounds != null
-        if (bounds == null) {
-            selectionInfoText.text = "No area selected."
+        val validBounds = bounds?.takeIf { it.isValid }
+        downloadButton.isEnabled = validBounds != null && !downloadInProgress
+        if (validBounds == null) {
+            selectionInfoText.text = if (bounds == null) "No area selected." else "Choose two distinct corners."
             return
         }
         val minZoom = minZoomSeek.progress
         val maxZoom = maxZoomSeek.progress
-        val tiles = bounds.estimatedTileCount(minZoom, maxZoom)
-        val widthKm = (bounds.maxLongitude - bounds.minLongitude) *
-            111.32 * cos(Math.toRadians(bounds.centerLatitude))
-        val heightKm = (bounds.maxLatitude - bounds.minLatitude) * 110.574
+        val tiles = validBounds.estimatedTileCount(minZoom, maxZoom)
+        val widthKm = (validBounds.maxLongitude - validBounds.minLongitude) *
+            111.32 * cos(Math.toRadians(validBounds.centerLatitude))
+        val heightKm = (validBounds.maxLatitude - validBounds.minLatitude) * 110.574
         val estimatedMb = tiles * BYTES_PER_TILE_ESTIMATE / (1024.0 * 1024.0)
         val warning = if (tiles > MAX_RECOMMENDED_TILES) " · large download" else ""
-        selectionInfoText.text = String.format(
-            Locale.US,
+        selectionInfoText.text = Units.formatLocale(
             "%.1f × %.1f km · ~%,d tiles (≈%.0f MB)%s",
             widthKm,
             heightKm,
@@ -250,7 +268,11 @@ class OfflineMapsActivity : AppCompatActivity() {
     }
 
     private fun promptDownload() {
-        val bounds = currentBounds() ?: return
+        val bounds = currentBounds()?.takeIf { it.isValid } ?: run {
+            Toast.makeText(this, "Choose two distinct corners first", Toast.LENGTH_SHORT).show()
+            updateSelectionInfo()
+            return
+        }
         val timestamp = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date())
         val defaultName = "Region $timestamp"
         val input = EditText(this).apply {
@@ -271,47 +293,71 @@ class OfflineMapsActivity : AppCompatActivity() {
     }
 
     private fun startDownload(name: String, bounds: OfflineMapBounds) {
+        if (downloadInProgress) return
+        if (!bounds.isValid) {
+            Toast.makeText(this, "Choose two distinct corners first", Toast.LENGTH_SHORT).show()
+            updateSelectionInfo()
+            return
+        }
         val minZoom = minZoomSeek.progress
         val maxZoom = maxZoomSeek.progress
+        downloadInProgress = true
         downloadButton.isEnabled = false
         statusText.text = "Starting download for $name…"
         lifecycleScope.launch {
             val result = offlineManager.createRegion(name, bounds, STYLE_URL, minZoom, maxZoom)
             result.onSuccess { region ->
-                val entity = OfflineRegionEntity(
-                    regionId = region.id,
-                    name = name,
-                    styleUrl = STYLE_URL,
-                    minLatitude = bounds.minLatitude,
-                    minLongitude = bounds.minLongitude,
-                    maxLatitude = bounds.maxLatitude,
-                    maxLongitude = bounds.maxLongitude,
-                    minZoom = minZoom.toDouble(),
-                    maxZoom = maxZoom.toDouble(),
-                    createdAt = System.currentTimeMillis(),
-                )
-                val db = AppDatabase.getInstance(applicationContext as Application)
-                withContext(Dispatchers.IO) { db.offlineRegionDao().upsert(entity) }
-                observeRegion(region)
-                statusText.text = "Downloading $name…"
-                refreshRegions()
+                try {
+                    val entity = OfflineRegionEntity(
+                        regionId = region.id,
+                        name = name,
+                        styleUrl = STYLE_URL,
+                        minLatitude = bounds.minLatitude,
+                        minLongitude = bounds.minLongitude,
+                        maxLatitude = bounds.maxLatitude,
+                        maxLongitude = bounds.maxLongitude,
+                        minZoom = minZoom.toDouble(),
+                        maxZoom = maxZoom.toDouble(),
+                        createdAt = System.currentTimeMillis(),
+                    )
+                    val db = AppDatabase.getInstance(applicationContext as Application)
+                    withContext(Dispatchers.IO) { db.offlineRegionDao().upsert(entity) }
+                    observeRegion(region)
+                    statusText.text = "Downloading $name…"
+                    refreshRegions()
+                } catch (e: Exception) {
+                    downloadInProgress = false
+                    statusText.text = "Could not start download: ${e.message}"
+                    updateSelectionInfo()
+                }
             }.onFailure { error ->
+                downloadInProgress = false
                 statusText.text = "Could not start download: ${error.message}"
+                updateSelectionInfo()
             }
-            downloadButton.isEnabled = currentBounds() != null
         }
     }
 
     private fun observeRegion(region: OfflineRegion) {
         offlineManager.observe(
             region,
-            onStatus = { status -> persistStatus(region.id, status, null) },
+            onStatus = { status ->
+                if (status.isComplete) {
+                    downloadInProgress = false
+                    runOnUiThread { updateSelectionInfo() }
+                }
+                persistStatus(region.id, status, null)
+            },
             onError = { error: OfflineRegionError ->
+                downloadInProgress = false
+                runOnUiThread { updateSelectionInfo() }
                 persistStatus(region.id, null, "${error.reason}: ${error.message}")
             },
             onTileLimitExceeded = { limit ->
+                downloadInProgress = false
                 runOnUiThread {
                     statusText.text = "Map tile limit exceeded ($limit tiles)"
+                    updateSelectionInfo()
                 }
             },
         )
@@ -341,8 +387,22 @@ class OfflineMapsActivity : AppCompatActivity() {
             } else if (error != null) {
                 statusText.text = "Download error: $error"
                 refreshRegions()
+            } else if (status != null) {
+                updateRegionRow(updated)
             }
         }
+    }
+
+    private fun updateRegionRow(updated: OfflineRegionEntity) {
+        val index = regions.indexOfFirst { it.regionId == updated.regionId }
+        if (index < 0) {
+            refreshRegions()
+            return
+        }
+        regions[index] = updated
+        regionAdapter.clear()
+        regionAdapter.addAll(regions.map(::formatRegion))
+        regionAdapter.notifyDataSetChanged()
     }
 
     private fun refreshRegions() {
@@ -356,18 +416,25 @@ class OfflineMapsActivity : AppCompatActivity() {
                     live.add(entity)
                     continue
                 }
-                val statusResult = offlineManager.getStatus(entity.regionId)
-                val status = statusResult.getOrNull()
+                val regionResult = offlineManager.getRegion(entity.regionId)
+                if (regionResult.isFailure) {
+                    live.add(entity)
+                    continue
+                }
+                val region = regionResult.getOrNull()
+                val status = if (region != null) offlineManager.getStatus(entity.regionId).getOrNull() else null
                 when {
-                    status != null -> live.add(
-                        entity.copy(
+                    status != null -> {
+                        val updated = entity.copy(
                             completedResourceCount = status.completedResourceCount,
                             requiredResourceCount = status.requiredResourceCount,
                             completedResourceSizeBytes = status.completedResourceSize,
                             isComplete = status.isComplete,
                         )
-                    )
-                    statusResult.isSuccess -> stale.add(entity.regionId)
+                        live.add(updated)
+                        if (!updated.isComplete) region?.let { observeRegion(it) }
+                    }
+                    region == null -> stale.add(entity.regionId)
                     else -> live.add(entity)
                 }
             }
@@ -384,6 +451,8 @@ class OfflineMapsActivity : AppCompatActivity() {
             regionAdapter.clear()
             regionAdapter.addAll(live.map { formatRegion(it) })
             regionAdapter.notifyDataSetChanged()
+            downloadInProgress = live.any { !it.isComplete && it.lastError == null }
+            updateSelectionInfo()
         }
     }
 
@@ -396,8 +465,7 @@ class OfflineMapsActivity : AppCompatActivity() {
             else -> "Preparing…"
         }
         val sizeMb = entity.completedResourceSizeBytes / (1024.0 * 1024.0)
-        return String.format(
-            Locale.US,
+        return Units.formatLocale(
             "%s\n%s · %.1f MB · zoom %.0f–%.0f",
             entity.name,
             state,
@@ -455,6 +523,13 @@ class OfflineMapsActivity : AppCompatActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
+        val selection = buildList {
+            firstCorner?.let { add(it.latitude); add(it.longitude) }
+            secondCorner?.let { add(it.latitude); add(it.longitude) }
+        }.toDoubleArray()
+        outState.putDoubleArray(STATE_SELECTION, selection)
+        outState.putInt(STATE_MIN_ZOOM, minZoomSeek.progress)
+        outState.putInt(STATE_MAX_ZOOM, maxZoomSeek.progress)
         mapView.onSaveInstanceState(outState)
     }
 

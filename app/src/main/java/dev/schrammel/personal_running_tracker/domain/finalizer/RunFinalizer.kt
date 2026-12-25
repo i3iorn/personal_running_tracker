@@ -17,6 +17,7 @@ import dev.schrammel.personal_running_tracker.domain.split.GpsPoint
 import dev.schrammel.personal_running_tracker.domain.split.SplitCalculator
 import dev.schrammel.personal_running_tracker.domain.stats.MilestoneChecker
 import dev.schrammel.personal_running_tracker.domain.stats.StatisticsEngine
+import dev.schrammel.personal_running_tracker.domain.units.Units
 import dev.schrammel.personal_running_tracker.settings.TrackingPreferences
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -129,8 +130,16 @@ class RunFinalizer(
                             .sumOf { it.distanceMeters }
                         val crossed = MilestoneChecker.newlyReached(previousMeters, currentRun.distanceMeters, allRuns.size == 1)
                         crossed.forEachIndexed { index, milestone ->
-                            val label = if (milestone == 0.0) "First run completed" else
-                                "${if (milestone >= 1000) "%.1f km".format(milestone / 1000.0) else "${milestone.toInt()} m"} lifetime distance reached"
+                            val label = if (milestone == 0.0) "First run completed" else {
+                                val milestoneText = if (milestone >= 1000) {
+                                    Units.formatLocale(
+                                        "%.1f %s",
+                                        Units.distance(milestone, prefs.distanceUnit.name),
+                                        Units.distanceLabel(prefs.distanceUnit.name),
+                                    )
+                                } else Units.formatLocale("%.0f m", milestone)
+                                "$milestoneText lifetime distance reached"
+                            }
                             val notification = NotificationCompat.Builder(context, "milestones")
                                 .setSmallIcon(R.drawable.ic_runner)
                                 .setContentTitle("Running milestone")

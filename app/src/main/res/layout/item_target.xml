@@ -69,12 +69,32 @@
             android:progressTint="@color/rt_primary"
             android:progressBackgroundTint="@color/rt_on_surface_variant" />
 
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:layout_marginTop="4dp">
+
         <TextView
             android:id="@+id/targetStatus"
-            android:layout_width="wrap_content"
+            android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_marginStart="8dp"
+            android:layout_weight="1"
+            android:text="Tap to edit"
             android:textColor="@color/rt_on_surface_variant"
             android:textSize="12sp" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/targetDeleteButton"
+            style="@style/Widget.MaterialComponents.Button.TextButton"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:minWidth="48dp"
+            android:minHeight="48dp"
+            android:text="Delete"
+            android:contentDescription="Delete target" />
     </LinearLayout>
 </LinearLayout>

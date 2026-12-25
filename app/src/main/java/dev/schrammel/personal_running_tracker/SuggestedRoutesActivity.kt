@@ -7,7 +7,6 @@ import android.widget.ArrayAdapter
 import android.widget.ListView
 import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
-import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import androidx.room.withTransaction
 import dev.schrammel.personal_running_tracker.data.AppDatabase
@@ -33,7 +32,7 @@ import java.util.Locale
  * overall heading. Tapping a suggestion can turn the most typical run into a
  * saved route.
  */
-class SuggestedRoutesActivity : AppCompatActivity() {
+class SuggestedRoutesActivity : AppLockActivity() {
 
     private lateinit var listView: ListView
     private lateinit var statusText: TextView
@@ -107,8 +106,7 @@ class SuggestedRoutesActivity : AppCompatActivity() {
                 statusText.text = "No repeated start locations in the last $window days. " +
                     "Record a few outdoor runs with GPS and they will appear here."
             } else {
-                statusText.text = String.format(
-                    Locale.US,
+                statusText.text = Units.formatLocale(
                     "%d suggestion%s from the last %d days · starts grouped within %.0f m",
                     computed.size,
                     if (computed.size == 1) "" else "s",
@@ -134,16 +132,14 @@ class SuggestedRoutesActivity : AppCompatActivity() {
         val unitLabel = Units.distanceLabel(distanceUnit)
         val average = Units.distance(suggestion.averageDistanceMeters, distanceUnit)
         val common = Units.distance(suggestion.commonDistanceMeters, distanceUnit)
-        val start = String.format(
-            Locale.US,
+        val start = Units.formatLocale(
             "%.4f, %.4f",
             suggestion.start.latitude,
             suggestion.start.longitude,
         )
         val last = SimpleDateFormat("yyyy-MM-dd", Locale.US)
             .format(Date(suggestion.lastRunTimestampMs))
-        return String.format(
-            Locale.US,
+        return Units.formatLocale(
             "%d run%s from %s\nUsually %.1f %s (common %.1f %s) · heading %s\nLast run: %s",
             suggestion.runCount,
             if (suggestion.runCount == 1) "" else "s",
@@ -174,13 +170,14 @@ class SuggestedRoutesActivity : AppCompatActivity() {
             statusText.text = "Creating route…"
             val db = AppDatabase.getInstance(applicationContext as Application)
             val routeId = withContext(Dispatchers.IO) {
+                val representative = db.runDao().getRunById(suggestion.representativeRunId)
                 val gps = db.gpsDao().getGpsForRun(suggestion.representativeRunId)
                 if (gps.size < 2) {
                     null
                 } else {
                     db.withTransaction {
                         val name = "Route " + SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US)
-                            .format(Date(suggestion.lastRunTimestampMs))
+                            .format(Date(representative?.startTimestamp ?: suggestion.lastRunTimestampMs))
                         val id = db.routeDao().insert(
                             RouteEntity(name = name, createdAt = System.currentTimeMillis())
                         )

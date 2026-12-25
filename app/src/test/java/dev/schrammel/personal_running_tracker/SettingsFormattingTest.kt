@@ -28,10 +28,11 @@ class SettingsFormattingTest {
     }
 
     @Test
-    fun `formatValue keeps two decimals for sub-unit values`() {
+    fun `formatValue uses step precision without trailing zeros`() {
         val a = activity()
-        assertEquals("0.30", a.formatValue(0.3, 0.1))
+        assertEquals("0.3", a.formatValue(0.3, 0.1))
         assertEquals("0.05", a.formatValue(0.05, 0.05))
+        assertEquals("1.05", a.formatValue(1.05, 0.05))
     }
 
     @Test

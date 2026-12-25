@@ -302,6 +302,16 @@ class MainActivity : AppLockActivity() {
         }
     }
 
+    private fun resetMetricPlaceholders() {
+        val prefs = TrackingPreferences(this)
+        val units = dev.schrammel.personal_running_tracker.domain.units.Units
+        binding.elapsedText.text = "--:--"
+        binding.distanceText.text = units.formatLocale("0.0 %s", units.distanceLabel(prefs.distanceUnit.name))
+        binding.paceText.text = "--:-- ${units.paceLabel(prefs.paceUnit.name)}"
+        binding.speedText.text = units.formatLocale("0.0 %s", units.speedLabel(prefs.distanceUnit.name))
+        binding.accuracyText.text = "-- m"
+    }
+
     private fun restoreIdleMetrics() {
         binding.labelPace.visibility = View.VISIBLE
         binding.labelSpeed.visibility = View.VISIBLE
@@ -408,12 +418,8 @@ class MainActivity : AppLockActivity() {
         }
     }
 
-    private fun formatElapsed(ms: Long): String {
-        val totalSeconds = ms / 1000
-        val mins = totalSeconds / 60
-        val secs = totalSeconds % 60
-        return dev.schrammel.personal_running_tracker.domain.units.Units.formatLocale("%02d:%02d", mins, secs)
-    }
+    private fun formatElapsed(ms: Long): String =
+        dev.schrammel.personal_running_tracker.domain.units.Units.elapsedText(ms / 1000L)
 
     private val locationPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -523,11 +529,7 @@ class MainActivity : AppLockActivity() {
 
         binding.titleText.text = "Personal Running Tracker"
         binding.statusText.text = "Ready"
-        binding.elapsedText.text = "--:--"
-        binding.distanceText.text = "0.0 km"
-        binding.paceText.text = "--:-- /km"
-        binding.speedText.text = "0.0 km/h"
-        binding.accuracyText.text = "-- m"
+        resetMetricPlaceholders()
         binding.profileText.text = "Tracking Profile: ${TrackingPreferences(this).trackingProfile}"
 
         binding.startButton.setOnClickListener { startRun() }
@@ -1230,11 +1232,8 @@ class MainActivity : AppLockActivity() {
         pendingIntervalStart = false
         startService(startIntent)
         binding.statusText.text = "Tracking…"
+        resetMetricPlaceholders()
         binding.elapsedText.text = "00:00"
-        binding.distanceText.text = "0.0 km"
-        binding.paceText.text = "--:-- /km"
-        binding.speedText.text = "0.0 km/h"
-        binding.accuracyText.text = "-- m"
     }
 
     private fun showIntervalDialog() {
@@ -1358,11 +1357,7 @@ class MainActivity : AppLockActivity() {
             action = TrackingService.ACTION_DISCARD_RUN
         })
         binding.statusText.text = "Run discarded"
-        binding.elapsedText.text = "--:--"
-        binding.distanceText.text = "0.0 km"
-        binding.paceText.text = "--:-- /km"
-        binding.speedText.text = "0.0 km/h"
-        binding.accuracyText.text = "-- m"
+        resetMetricPlaceholders()
     }
 
     private fun showRunSummary(

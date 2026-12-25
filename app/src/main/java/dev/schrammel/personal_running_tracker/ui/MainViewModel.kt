@@ -63,7 +63,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             HistoryAdapter.Row(
                 runId = run.id,
                 title = name,
-                subtitle = "%s  •  %.2f %s  •  %s".format(
+                subtitle = Units.formatLocale("%s  •  %.2f %s  •  %s",
                     fmt.format(java.util.Date(run.startTimestamp)),
                     Units.distance(run.distanceMeters, prefs.distanceUnit.name),
                     Units.distanceLabel(prefs.distanceUnit.name),

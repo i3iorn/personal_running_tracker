@@ -26,6 +26,10 @@ object Units {
     fun distance(meters: Double, distanceUnit: String): Double =
         if (isMetricDistance(distanceUnit)) meters / 1000.0 else meters / METERS_PER_MILE
 
+    /** Meters from a distance in the configured unit. */
+    fun metersFromDistance(distance: Double, distanceUnit: String): Double =
+        if (isMetricDistance(distanceUnit)) distance * 1000.0 else distance * METERS_PER_MILE
+
     fun distanceLabel(distanceUnit: String): String =
         if (isMetricDistance(distanceUnit)) "km" else "mi"
 
@@ -54,6 +58,12 @@ object Units {
         val s = seconds.coerceAtLeast(0)
         if (s < 86_400) return formatLocale("%d:%02d:%02d", s / 3600, (s % 3600) / 60, s % 60)
         return formatLocale("%dd %02d:%02d:%02d", s / 86_400, (s % 86_400) / 3600, (s % 3600) / 60, s % 60)
+    }
+
+    /** Compact live elapsed time: MM:SS until an hour, then an unambiguous H:MM:SS value. */
+    fun elapsedText(seconds: Long): String {
+        val s = seconds.coerceAtLeast(0)
+        return if (s < 3_600) formatLocale("%02d:%02d", s / 60, s % 60) else durationText(s)
     }
 
     /**

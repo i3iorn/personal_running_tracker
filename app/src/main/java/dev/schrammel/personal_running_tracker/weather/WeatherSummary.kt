@@ -1,7 +1,7 @@
 package dev.schrammel.personal_running_tracker.weather
 
+import dev.schrammel.personal_running_tracker.domain.units.Units
 import org.json.JSONObject
-import java.util.Locale
 
 data class WeatherSummary(
     val temperatureCelsius: Double,
@@ -10,8 +10,8 @@ data class WeatherSummary(
     val precipitationMm: Double,
     val weatherCode: Int,
 ) {
-    fun displayText(): String = String.format(
-        Locale.getDefault(), "%.1f°C, %s, feels like %.1f°C, wind %.0f km/h, precip. %.1f mm",
+    fun displayText(): String = Units.formatLocale(
+        "%.1f°C, %s, feels like %.1f°C, wind %.0f km/h, precip. %.1f mm",
         temperatureCelsius, WeatherSummaryParser.weatherDescription(weatherCode), apparentTemperatureCelsius,
         windSpeedKmh, precipitationMm,
     )

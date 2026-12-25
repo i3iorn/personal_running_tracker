@@ -72,15 +72,30 @@ class HistoryAdapter(
             val lngs = points.map { it.longitude }
             val minLat = lats.min(); val maxLat = lats.max()
             val minLng = lngs.min(); val maxLng = lngs.max()
-            val spanLat = (maxLat - minLat).coerceAtLeast(1e-6)
-            val spanLng = (maxLng - minLng).coerceAtLeast(1e-6)
-            val pad = sizePx * 0.12f
+            val meanLat = (minLat + maxLat) / 2.0
+            val longitudeScale = kotlin.math.cos(meanLat * Math.PI / 180.0).coerceAtLeast(0.01)
+            // Project to a local metre-like plane and use one scale for both axes.
+            val projected = points.map { point ->
+                val x = (point.longitude - minLng) * longitudeScale * 111_320.0
+                val y = (point.latitude - minLat) * 110_574.0
+                x to y
+            }
+            val minX = projected.minOf { it.first }
+            val maxX = projected.maxOf { it.first }
+            val minY = projected.minOf { it.second }
+            val maxY = projected.maxOf { it.second }
+            val spanX = (maxX - minX).coerceAtLeast(1e-6)
+            val spanY = (maxY - minY).coerceAtLeast(1e-6)
+            val pad = sizePx * 0.12
             val usable = sizePx - 2 * pad
-            fun x(lng: Double) = (pad + (lng - minLng) / spanLng * usable).toFloat()
-            fun y(lat: Double) = (pad + (1 - (lat - minLat) / spanLat) * usable).toFloat()
+            val scale = minOf(usable / spanX, usable / spanY)
+            val offsetX = pad + (usable - spanX * scale) / 2
+            val offsetY = pad + (usable - spanY * scale) / 2
+            fun x(index: Int) = (offsetX + (projected[index].first - minX) * scale).toFloat()
+            fun y(index: Int) = (offsetY + (maxY - projected[index].second) * scale).toFloat()
             val path = Path()
-            path.moveTo(x(points.first().longitude), y(points.first().latitude))
-            for (p in points.drop(1)) path.lineTo(x(p.longitude), y(p.latitude))
+            path.moveTo(x(0), y(0))
+            for (index in 1 until points.size) path.lineTo(x(index), y(index))
             val paint = Paint().apply {
                 color = Color.parseColor("#2E7D32")
                 style = Paint.Style.STROKE

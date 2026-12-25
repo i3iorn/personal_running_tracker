@@ -77,6 +77,14 @@ class TrackingPreferencesTest {
     }
 
     @Test
+    fun `auto pause sensitivity is clamped to its slider range`() {
+        prefs.autoPauseSensitivity = -1
+        assertEquals(0, prefs.autoPauseSensitivity)
+        prefs.autoPauseSensitivity = 99
+        assertEquals(10, prefs.autoPauseSensitivity)
+    }
+
+    @Test
     fun `boolean toggles round trip`() {
         prefs.batteryBenchmarkEnabled = true
         assertTrue(prefs.batteryBenchmarkEnabled)
@@ -321,6 +329,25 @@ class TrackingPreferencesTest {
         assertEquals(300, prefs.intervalRestSeconds)
         prefs.intervalRepeats = 99
         assertEquals(30, prefs.intervalRepeats)
+    }
+
+    @Test
+    fun `rating bands remain ordered when edited out of order`() {
+        prefs.resetAll()
+        prefs.ratingExcellentMeters = 8f
+        prefs.ratingGoodMeters = 2f
+        assertTrue(prefs.ratingExcellentMeters <= prefs.ratingGoodMeters)
+        assertTrue(prefs.ratingGoodMeters <= prefs.ratingFairMeters)
+        assertTrue(prefs.ratingFairMeters <= prefs.ratingPoorMeters)
+    }
+
+    @Test
+    fun `pace zone boundaries remain ordered`() {
+        prefs.resetAll()
+        prefs.paceZoneBoundary1Percent = 90
+        assertTrue(prefs.paceZoneBoundary1Percent < prefs.paceZoneBoundary2Percent)
+        assertTrue(prefs.paceZoneBoundary2Percent < prefs.paceZoneBoundary3Percent)
+        assertTrue(prefs.paceZoneBoundary3Percent < prefs.paceZoneBoundary4Percent)
     }
 
     @Test

@@ -6,6 +6,8 @@ import android.app.NotificationManager
 import android.content.Context
 import android.os.Build
 import dev.schrammel.personal_running_tracker.data.RunEntity
+import dev.schrammel.personal_running_tracker.domain.units.Units
+import dev.schrammel.personal_running_tracker.settings.TrackingPreferences
 
 object PersonalBestTracker {
 
@@ -38,13 +40,18 @@ object PersonalBestTracker {
             )
             manager.createNotificationChannel(channel)
         }
+        val prefs = TrackingPreferences(context)
         val notification = Notification.Builder(context, channelId)
             .setSmallIcon(android.R.drawable.ic_dialog_info)
             .setContentTitle("New Personal Best!")
             .setContentText(
                 "New ${bucketForDistanceMeters(run.distanceMeters)} personal best: " +
-                    "${"%.2f".format(run.distanceMeters / 1000.0)} km, " +
-                    "${run.elapsedDurationSeconds}s"
+                    Units.formatLocale(
+                        "%.2f %s",
+                        Units.distance(run.distanceMeters, prefs.distanceUnit.name),
+                        Units.distanceLabel(prefs.distanceUnit.name),
+                    ) + ", " +
+                    Units.elapsedText(run.elapsedDurationSeconds)
             )
             .setPriority(Notification.PRIORITY_DEFAULT)
             .setAutoCancel(true)

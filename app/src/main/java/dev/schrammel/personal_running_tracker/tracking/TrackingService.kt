@@ -619,14 +619,13 @@ class TrackingService : Service(), SensorAdapter.Callback {
             Units.distanceLabel(prefs.distanceUnit.name),
         )
         val elapsedSeconds = currentElapsedMs() / 1000L
-        val timeText = if (elapsedSeconds < 86_400) {
-            Units.formatLocale("%02d:%02d:%02d", elapsedSeconds / 3600, (elapsedSeconds % 3600) / 60, elapsedSeconds % 60)
-        } else {
-            Units.durationText(elapsedSeconds)
-        }
+        val timeText = Units.elapsedText(elapsedSeconds)
         val speed = currentSpeedInfo().first
         val paceText = if (speed != null && speed > 0.0) {
-            "${Units.paceText(1.0 / speed, prefs.paceUnit.name)} ${Units.paceLabel(prefs.paceUnit.name)}"
+            Units.speedOrPaceText(
+                speed, 1.0 / speed, prefs.speedDisplayMode.name,
+                prefs.paceUnit.name, prefs.distanceUnit.name,
+            )
         } else "--"
         val degraded = (lastAccuracyMeters ?: 0f) > prefs.degradedGpsThresholdMeters
         val title = when {
@@ -1099,7 +1098,7 @@ class TrackingService : Service(), SensorAdapter.Callback {
         return NotificationCompat.Builder(this, "route_alerts_channel")
             .setContentTitle("Off route")
             .setContentText(
-                String.format(Locale.US, "%.0f m from %s (alert at %.0f m)", distance, label, threshold)
+                Units.formatLocale("%.0f m from %s (alert at %.0f m)", distance, label, threshold)
             )
             .setSmallIcon(dev.schrammel.personal_running_tracker.R.drawable.ic_runner)
             .setContentIntent(openApp)
