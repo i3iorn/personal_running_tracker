@@ -24,6 +24,7 @@ data class RunRecord(
     val createdAt: Long,
     val modifiedAt: Long,
     val feelRating: Int? = null,
+    val gearId: Long? = null,
 )
 
 data class GpsObservation(

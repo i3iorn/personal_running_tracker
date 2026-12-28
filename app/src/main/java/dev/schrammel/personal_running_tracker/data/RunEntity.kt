@@ -56,6 +56,7 @@ fun RunEntity.toRecord(): RunRecord = RunRecord(
     createdAt = createdAt,
     modifiedAt = modifiedAt,
     feelRating = feelRating,
+    gearId = gearId,
 )
 
 fun RunRecord.toEntity(): RunEntity = RunEntity(
@@ -80,4 +81,5 @@ fun RunRecord.toEntity(): RunEntity = RunEntity(
     createdAt = createdAt,
     modifiedAt = modifiedAt,
     feelRating = feelRating,
+    gearId = gearId,
 )
