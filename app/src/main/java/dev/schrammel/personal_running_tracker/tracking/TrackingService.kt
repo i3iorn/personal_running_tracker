@@ -106,6 +106,7 @@ class TrackingService : Service(), SensorAdapter.Callback {
     private var lastAccuracyMeters: Float? = null
     private var lastNotificationDegraded: Boolean = false
     private var lastFixTimeMs: Long = 0L
+    private var lastMovementTimeMs: Long = 0L
     private var lastFixGapMs: Long = 0L
     private var movingSegmentMs: Long = 0L
     private var fusion: SensorFusion? = null
@@ -828,10 +829,38 @@ class TrackingService : Service(), SensorAdapter.Callback {
         // Outlier rejection: a wild inaccurate fix must not poison the route,
         // distance, splits or map. Drop it entirely and keep the previous anchor.
         if (dev.schrammel.personal_running_tracker.domain.gps.FixPlausibility.isImplausible(
-                segment, gapMs, accuracy)
-        ) {
+                segment, gapMs, accuracy
+        )) {
             return
         }
+
+        val speedThresholdMps = prefs.tuningGpsSpeedThresholdMps.toDouble()
+        val maxJumpMeters = prefs.tuningGpsMaxJumpMeters.toDouble()
+        val stationaryThresholdMeters = prefs.tuningGpsStationaryThresholdMeters.toDouble()
+        val stationaryTimeoutMs = prefs.tuningGpsStationaryTimeoutMs
+
+        // Reject implausible fixes: segment speed beyond human/vehicle plausibility
+        // unless the fix itself is highly accurate (accurate high-speed fixes are legitimate).
+        val segmentSpeedMps = if (gapMs > 0L) segment / (gapMs / 1000.0) else 0.0
+        if (segmentSpeedMps > speedThresholdMps && accuracy > prefs.tuningGpsAccuracyThresholdMeters) {
+            return
+        }
+
+        // Reject GPS jumps: huge distance over short time is a glitch, not real movement.
+        if (segment > maxJumpMeters && gapMs < 10_000L) {
+            return
+        }
+
+        // Stationary GPS noise filter: if we haven't moved beyond the stationary threshold
+        // and it's been longer than the stationary timeout since we last moved, skip this fix.
+        if (segment < stationaryThresholdMeters) {
+            if (lastMovementTimeMs > 0L && timeMs - lastMovementTimeMs > stationaryTimeoutMs) {
+                return
+            }
+        } else {
+            lastMovementTimeMs = timeMs
+        }
+
         lastFixTimeMs = timeMs
         lastFixGapMs = gapMs
         rawGpsDistanceMeters += segment
