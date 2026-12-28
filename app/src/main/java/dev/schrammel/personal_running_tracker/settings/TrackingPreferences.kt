@@ -141,8 +141,7 @@ class TrackingPreferences(context: Context) {
         set(value) { prefs.edit().putString("tracking_algorithm_version", value).apply() }
 
     var defaultActivityType: String
-        get() = prefs.getString("default_activity_type", "outdoor_run") ?: "outdoor_run"
-            .uppercase()
+        get() = (prefs.getString("default_activity_type", "outdoor_run") ?: "outdoor_run").uppercase()
         set(value) { prefs.edit().putString("default_activity_type", value).apply() }
 
     // ----- Tuning knobs (tracking algorithm tuning feature, Phase 6 item 3) -----

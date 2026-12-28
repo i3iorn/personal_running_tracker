@@ -50,6 +50,17 @@ class TrackingPreferencesTest {
     }
 
     @Test
+    fun `default activity type is canonical uppercase`() {
+        val context = ApplicationProvider.getApplicationContext<Application>()
+        val raw = context.getSharedPreferences("personal_running_tracker_prefs", android.content.Context.MODE_PRIVATE)
+        raw.edit().remove("default_activity_type").commit()
+        assertEquals("OUTDOOR_RUN", prefs.defaultActivityType)
+
+        raw.edit().putString("default_activity_type", "treadmill").commit()
+        assertEquals("TREADMILL", prefs.defaultActivityType)
+    }
+
+    @Test
     fun `profile values normalize to canonical casing`() {
         prefs.trackingProfile = "SAVER"
         assertEquals("Saver", prefs.trackingProfile)
