@@ -78,10 +78,13 @@ class RunFinalizer(
                 // Smooth the raw GPS track to remove jitter before computing final distance.
                 // Only applies outdoors with at least two fixes; falls back to the original
                 // distance when smoothing looks unreasonable.
-                val smoothedGps = if (activityType == "OUTDOOR_RUN" && gpsRows.size >= 2) {
-                    GpxSmoother.smooth(gpsRows)
+                val smoothingEnabled = prefs.tuningGpsSmoothingEnabled
+                val smoothingWindowMs = prefs.tuningGpsSmoothingWindowMs
+                val smoothingStddevMs = prefs.tuningGpsSmoothingStddevMs
+                val smoothedGps = if (activityType == "OUTDOOR_RUN" && gpsRows.size >= 2 && smoothingEnabled) {
+                    GpxSmoother.smooth(gpsRows, smoothingWindowMs, smoothingStddevMs)
                 } else gpsRows
-                val smoothedDistance = if (activityType == "OUTDOOR_RUN" && smoothedGps.size >= 2) {
+                val smoothedDistance = if (smoothingEnabled && activityType == "OUTDOOR_RUN" && smoothedGps.size >= 2) {
                     GpxSmoother.computeDistanceFromSmoothed(smoothedGps)
                 } else distance
                 val finalDistance = if (smoothedDistance > 0.0 && distance > 0.0 &&

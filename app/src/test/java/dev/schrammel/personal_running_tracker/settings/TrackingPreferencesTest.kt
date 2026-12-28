@@ -375,4 +375,39 @@ class TrackingPreferencesTest {
         prefs.gearRetireDistanceMeters = 4_500_000
         assertEquals(3_000_000, prefs.gearRetireDistanceMeters)
     }
+
+    @Test
+    fun `gps smoothing enabled default is true and round trip`() {
+        assertTrue(prefs.tuningGpsSmoothingEnabled)
+        prefs.tuningGpsSmoothingEnabled = false
+        assertFalse(prefs.tuningGpsSmoothingEnabled)
+        prefs.tuningGpsSmoothingEnabled = true
+        assertTrue(prefs.tuningGpsSmoothingEnabled)
+    }
+
+    @Test
+    fun `gps smoothing window clamped to range`() {
+        assertEquals(30_000L, prefs.tuningGpsSmoothingWindowMs)
+        prefs.tuningGpsSmoothingWindowMs = 5_000L
+        assertEquals(5_000L, prefs.tuningGpsSmoothingWindowMs)
+        prefs.tuningGpsSmoothingWindowMs = 300_000L
+        assertEquals(300_000L, prefs.tuningGpsSmoothingWindowMs)
+        prefs.tuningGpsSmoothingWindowMs = 1_000L   // below floor → 5_000
+        assertEquals(5_000L, prefs.tuningGpsSmoothingWindowMs)
+        prefs.tuningGpsSmoothingWindowMs = 400_000L  // above ceiling
+        assertEquals(300_000L, prefs.tuningGpsSmoothingWindowMs)
+    }
+
+    @Test
+    fun `gps smoothing stddev clamped to range`() {
+        assertEquals(10_000L, prefs.tuningGpsSmoothingStddevMs)
+        prefs.tuningGpsSmoothingStddevMs = 1_000L
+        assertEquals(1_000L, prefs.tuningGpsSmoothingStddevMs)
+        prefs.tuningGpsSmoothingStddevMs = 60_000L
+        assertEquals(60_000L, prefs.tuningGpsSmoothingStddevMs)
+        prefs.tuningGpsSmoothingStddevMs = 500L   // below floor → 1_000
+        assertEquals(1_000L, prefs.tuningGpsSmoothingStddevMs)
+        prefs.tuningGpsSmoothingStddevMs = 100_000L  // above ceiling
+        assertEquals(60_000L, prefs.tuningGpsSmoothingStddevMs)
+    }
 }

@@ -207,6 +207,31 @@ class SettingsActivity : AppLockActivity() {
             { prefs.tuningGpsAccuracyThresholdMeters = it.toFloat() }, "m", 30.0,
             "Fixes reporting worse accuracy than this are treated as low-quality " +
                 "by the adaptive scheduler.")
+        switch("GPS smoothing enabled", { prefs.tuningGpsSmoothingEnabled }, { prefs.tuningGpsSmoothingEnabled = it },
+            "When enabled, the final run distance is recomputed from a smoothed GPS track " +
+                "(Gaussian-weighted moving average) to reduce jitter-driven overestimation. " +
+                "Raw GPS data is still stored unchanged.")
+        slider("GPS smoothing window", 5.0, 300.0, 5.0, { prefs.tuningGpsSmoothingWindowMs / 1000.0 },
+            { prefs.tuningGpsSmoothingWindowMs = (it * 1000).toLong() }, "s", 30.0,
+            "Time span over which GPS points are averaged. Larger = smoother, " +
+                "less responsive to direction changes.")
+        slider("GPS smoothing stddev", 1.0, 60.0, 1.0, { prefs.tuningGpsSmoothingStddevMs / 1000.0 },
+            { prefs.tuningGpsSmoothingStddevMs = (it * 1000).toLong() }, "s", 10.0,
+            "Stdev of the Gaussian weight kernel. Larger = smoother (more averaging).")
+        slider("GPS speed threshold", 1.0, 30.0, 1.0, { prefs.tuningGpsSpeedThresholdMps.toDouble() },
+            { prefs.tuningGpsSpeedThresholdMps = it.toFloat() }, "m/s", 15.0,
+            "GPS segments implied speed above this are rejected unless accuracy is high " +
+                "(humans cannot run faster than ~43 m/s).")
+        slider("GPS max jump distance", 50.0, 1000.0, 50.0, { prefs.tuningGpsMaxJumpMeters.toDouble() },
+            { prefs.tuningGpsMaxJumpMeters = it.toFloat() }, "m", 200.0,
+            "GPS jumps longer than this within the time jump window are rejected.")
+        slider("GPS stationary threshold", 0.1, 10.0, 0.1, { prefs.tuningGpsStationaryThresholdMeters.toDouble() },
+            { prefs.tuningGpsStationaryThresholdMeters = it.toFloat() }, "m", 1.0,
+            "Fixes showing less movement than this are ignored while the device has " +
+                "been stationary.")
+        slider("GPS stationary timeout", 1.0, 300.0, 1.0, { prefs.tuningGpsStationaryTimeoutMs / 1000.0 },
+            { prefs.tuningGpsStationaryTimeoutMs = (it * 1000).toLong() }, "s", 10.0,
+            "After this period without movement, stationary GPS noise is ignored.")
         slider("Stride length", 0.3, 1.2, 0.05, { prefs.tuningStrideLengthMeters },
             { prefs.tuningStrideLengthMeters = it }, "m", 0.75,
             "Your step length; each step-count event adds this much to the " +

@@ -161,26 +161,39 @@ class TrackingPreferences(context: Context) {
     var tuningGpsAccuracyThresholdMeters: Float
         get() = prefs.getFloat("tuning_gps_accuracy_threshold_meters", TrackingTuning.forProfile(trackingProfile).gpsAccuracyThresholdMeters)
         set(value) { prefs.edit().putFloat("tuning_gps_accuracy_threshold_meters", value).apply() }
-    
+
     var tuningGpsSpeedThresholdMps: Float
         get() = prefs.getFloat("tuning_gps_speed_threshold_mps", 15f).coerceIn(1f, 30f)
         set(value) { prefs.edit().putFloat("tuning_gps_speed_threshold_mps", value).apply() }
-    
+
     var tuningGpsMaxJumpMeters: Float
         get() = prefs.getFloat("tuning_gps_max_jump_meters", 200f).coerceIn(50f, 1000f)
         set(value) { prefs.edit().putFloat("tuning_gps_max_jump_meters", value).apply() }
-    
+
     var tuningGpsStationaryThresholdMeters: Float
         get() = prefs.getFloat("tuning_gps_stationary_threshold_meters", 1.0f).coerceIn(0.1f, 10f)
         set(value) { prefs.edit().putFloat("tuning_gps_stationary_threshold_meters", value).apply() }
-    
+
     var tuningGpsStationaryTimeoutMs: Long
         get() = prefs.getLong("tuning_gps_stationary_timeout_ms", 10_000L).coerceIn(1_000L, 300_000L)
         set(value) { prefs.edit().putLong("tuning_gps_stationary_timeout_ms", value).apply() }
-    
+
     var tuningGpsAccuracyWeightFactor: Double
         get() = prefs.getFloat("tuning_gps_accuracy_weight_factor", 1.0f).toDouble()
         set(value) { prefs.edit().putFloat("tuning_gps_accuracy_weight_factor", value.toFloat()).apply() }
+
+    // ----- New GPS Smoothing Settings (Phase 6 item 3) -----
+    var tuningGpsSmoothingEnabled: Boolean
+        get() = prefs.getBoolean("tuning_gps_smoothing_enabled", true)
+        set(value) { prefs.edit().putBoolean("tuning_gps_smoothing_enabled", value).apply() }
+
+    var tuningGpsSmoothingWindowMs: Long
+        get() = prefs.getLong("tuning_gps_smoothing_window_ms", 30_000L).coerceIn(5_000L, 300_000L)
+        set(value) { prefs.edit().putLong("tuning_gps_smoothing_window_ms", value).apply() }
+
+    var tuningGpsSmoothingStddevMs: Long
+        get() = prefs.getLong("tuning_gps_smoothing_stddev_ms", 10_000L).coerceIn(1_000L, 60_000L)
+        set(value) { prefs.edit().putLong("tuning_gps_smoothing_stddev_ms", value).apply() }
 
     var tuningStrideLengthMeters: Double
         get() = prefs.getFloat("tuning_stride_length_meters", TrackingTuning.forProfile(trackingProfile).strideLengthMeters.toFloat()).toDouble()
