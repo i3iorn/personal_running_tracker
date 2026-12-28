@@ -7,6 +7,7 @@ import androidx.core.app.NotificationCompat
 import dev.schrammel.personal_running_tracker.R
 import dev.schrammel.personal_running_tracker.data.AppDatabase
 import dev.schrammel.personal_running_tracker.data.GpsEntity
+import dev.schrammel.personal_running_tracker.domain.gps.GpxSmoother
 import dev.schrammel.personal_running_tracker.data.PersonalRecordCache
 import dev.schrammel.personal_running_tracker.data.RunDiagnostic
 import dev.schrammel.personal_running_tracker.data.RunEntity
@@ -74,6 +75,18 @@ class RunFinalizer(
                 flushPendingGps()
                 val gpsRows = database.gpsDao().getGpsForRun(runId)
                 val (gain, loss) = ElevationCalculator.totals(gpsRows.map { it.altitudeMeters })
+                // Smooth the raw GPS track to remove jitter before computing final distance.
+                // Only applies outdoors with at least two fixes; falls back to the original
+                // distance when smoothing looks unreasonable.
+                val smoothedGps = if (activityType == "OUTDOOR_RUN" && gpsRows.size >= 2) {
+                    GpxSmoother.smooth(gpsRows)
+                } else gpsRows
+                val smoothedDistance = if (activityType == "OUTDOOR_RUN" && smoothedGps.size >= 2) {
+                    GpxSmoother.computeDistanceFromSmoothed(smoothedGps)
+                } else distance
+                val finalDistance = if (smoothedDistance > 0.0 && distance > 0.0 &&
+                    smoothedDistance <= distance * 2.0
+                ) smoothedDistance else distance
 
                 val run = RunEntity(
                     id = 0L,
@@ -82,10 +95,10 @@ class RunFinalizer(
                     elapsedDurationSeconds = elapsedMs / 1000L,
                     movingDurationSeconds = movingMs / 1000L,
                     pausedDurationSeconds = (elapsedMs - movingMs) / 1000L,
-                    distanceMeters = distance,
+                    distanceMeters = finalDistance,
                     originalDistanceMeters = distance,
-                    averagePaceSecondsPerMeter = if (distance > 0.0) (elapsedMs.toDouble() / 1000.0) / distance else 0.0,
-                    averageSpeedMetersPerSecond = if (distance > 0.0) distance / (elapsedMs.toDouble() / 1000.0) else 0.0,
+                    averagePaceSecondsPerMeter = if (finalDistance > 0.0) (elapsedMs.toDouble() / 1000.0) / finalDistance else 0.0,
+                    averageSpeedMetersPerSecond = if (finalDistance > 0.0) finalDistance / (elapsedMs.toDouble() / 1000.0) else 0.0,
                     elevationGainMeters = gain,
                     elevationLossMeters = loss,
                     stepCount = stepCount,
