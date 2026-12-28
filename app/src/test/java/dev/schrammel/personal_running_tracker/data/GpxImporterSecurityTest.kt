@@ -51,7 +51,8 @@ class GpxImporterSecurityTest {
     }
 
     @Test
-    fun `missing times degrade gracefully to zero timestamps`() {
+    fun `missing times fall back to import time`() {
+        val before = System.currentTimeMillis()
         val xml = """
             <gpx version="1.1"><trk><trkseg>
               <trkpt lat="47.0" lon="11.0"/>
@@ -59,7 +60,9 @@ class GpxImporterSecurityTest {
             </trkseg></trk></gpx>
         """.trimIndent()
         val result = GpxImporter().importGpx(xml)
+        val after = System.currentTimeMillis()
         assertEquals(2, result.gpsObservations.size)
-        assertEquals(0L, result.gpsObservations[0].timestamp)
+        assertTrue(result.gpsObservations.all { it.timestamp in before..after })
+        assertTrue(result.run.startTimestamp > 0L)
     }
 }

@@ -60,24 +60,27 @@ class GpxImporter {
             val lon = (node.attributes.getNamedItem("lon")?.nodeValue)?.toDouble() ?: 0.0
             require(lat in -90.0..90.0) { "Invalid latitude $lat" }
             require(lon in -180.0..180.0) { "Invalid longitude $lon" }
-            val ele = (node.attributes.getNamedItem("ele")?.nodeValue)?.toDouble() ?: 0.0
+            val elevationText = node.attributes.getNamedItem("ele")?.nodeValue
+                ?: node.attributes.getNamedItem("elevation")?.nodeValue
+                ?: node.getElementsByTagName("ele").item(0)?.textContent?.trim()
+            val ele = elevationText?.toDoubleOrNull() ?: 0.0
 
             // Support time as attribute (our exporter format) or child element (standard GPX)
             val timeAttr = node.attributes.getNamedItem("time")?.nodeValue
             val timeChild = node.getElementsByTagName("time").item(0)
             val timeStr = timeAttr ?: timeChild?.textContent?.trim() ?: ""
-            val timestamp = parseGpxTime(timeStr)
+            val timestamp = parseGpxTime(timeStr) ?: System.currentTimeMillis()
 
-            if (startTimestamp == 0L && timestamp != null) {
+            if (startTimestamp == 0L || timestamp < startTimestamp) {
                 startTimestamp = timestamp
             }
-            if (timestamp != null) {
+            if (timestamp > endTimestamp) {
                 endTimestamp = timestamp
             }
 
             val obs = GpsObservation(
                 runId = runId,
-                timestamp = timestamp ?: System.currentTimeMillis(),
+                timestamp = timestamp,
                 latitude = lat,
                 longitude = lon,
                 altitudeMeters = ele,
@@ -102,7 +105,7 @@ class GpxImporter {
             pausedDurationSeconds = 0L,
             distanceMeters = totalDistance,
             originalDistanceMeters = totalDistance,
-            averagePaceSecondsPerMeter = if (totalDistance > 0) (endTimestamp - startTimestamp).toDouble() / totalDistance else 0.0,
+            averagePaceSecondsPerMeter = if (totalDistance > 0) (endTimestamp - startTimestamp).toDouble() / 1000.0 / totalDistance else 0.0,
             averageSpeedMetersPerSecond = if ((endTimestamp - startTimestamp) > 0) totalDistance / ((endTimestamp - startTimestamp).toDouble() / 1000.0) else 0.0,
             elevationGainMeters = 0.0,
             elevationLossMeters = 0.0,
@@ -122,7 +125,7 @@ class GpxImporter {
         return try {
             Instant.from(DateTimeFormatter.ISO_INSTANT.parse(timeStr)).toEpochMilli()
         } catch (_: Exception) {
-            0L
+            null
         }
     }
 
