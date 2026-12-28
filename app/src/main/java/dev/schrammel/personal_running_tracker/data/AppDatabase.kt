@@ -209,7 +209,7 @@ abstract class AppDatabase : RoomDatabase() {
                         feelRating INTEGER
                     )
                 """.trimIndent())
-                // Copy all columns except feelRating (may not exist in old table; nullable in new)
+                // Preserve feelRating; it was added to runs in migration 5→6.
                 db.execSQL("""
                     INSERT INTO runs_new (
                         id, startTimestamp, endTimestamp, elapsedDurationSeconds,
@@ -220,7 +220,7 @@ abstract class AppDatabase : RoomDatabase() {
                         trackingAlgorithmVersion, userAdjusted, notes,
                         runningDurationSeconds, walkingDurationSeconds, activityType,
                         startWeatherSummary, endWeatherSummary, createdAt,
-                        modifiedAt
+                        modifiedAt, feelRating
                     )
                     SELECT
                         id, startTimestamp, endTimestamp, elapsedDurationSeconds,
@@ -233,7 +233,7 @@ abstract class AppDatabase : RoomDatabase() {
                         COALESCE(walkingDurationSeconds, 0),
                         COALESCE(activityType, 'OUTDOOR_RUN'),
                         startWeatherSummary, endWeatherSummary, createdAt,
-                        modifiedAt
+                        modifiedAt, feelRating
                     FROM runs
                 """.trimIndent())
                 db.execSQL("DROP TABLE runs")
