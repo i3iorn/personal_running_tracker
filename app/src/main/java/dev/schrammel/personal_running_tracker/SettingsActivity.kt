@@ -18,6 +18,8 @@ import dev.schrammel.personal_running_tracker.BuildConfig
 import dev.schrammel.personal_running_tracker.data.AppDatabase
 import dev.schrammel.personal_running_tracker.data.BackupManager
 import dev.schrammel.personal_running_tracker.data.GearEntity
+import dev.schrammel.personal_running_tracker.data.GpsEntity
+import dev.schrammel.personal_running_tracker.domain.gps.GpxSmoother
 import dev.schrammel.personal_running_tracker.domain.units.Units
 import dev.schrammel.personal_running_tracker.settings.TrackingPreferences
 import dev.schrammel.personal_running_tracker.settings.DistanceUnit
@@ -42,6 +44,7 @@ class SettingsActivity : AppLockActivity() {
     private lateinit var scrollView: ScrollView
     private var currentSectionContent: LinearLayout? = null
     private var lastBackupView: TextView? = null
+    private var smoothingPreviewView: View? = null
     private var searchQuery = ""
     private val expandedSections = mutableSetOf<SettingsSection>()
     private val db by lazy { AppDatabase.getInstance(applicationContext as Application) }
@@ -218,6 +221,26 @@ class SettingsActivity : AppLockActivity() {
         slider("GPS smoothing stddev", 1.0, 60.0, 1.0, { prefs.tuningGpsSmoothingStddevMs / 1000.0 },
             { prefs.tuningGpsSmoothingStddevMs = (it * 1000).toLong() }, "s", 10.0,
             "Stdev of the Gaussian weight kernel. Larger = smoother (more averaging).")
+        actionButton("Preset: Balanced (30s window, 10s stddev)") {
+            prefs.tuningGpsSmoothingWindowMs = 30_000L
+            prefs.tuningGpsSmoothingStddevMs = 10_000L
+            refreshSliderBindings()
+        }
+        actionButton("Preset: Urban canyon (60s window, 5s stddev)") {
+            prefs.tuningGpsSmoothingWindowMs = 60_000L
+            prefs.tuningGpsSmoothingStddevMs = 5_000L
+            refreshSliderBindings()
+        }
+        actionButton("Preset: Responsive (10s window, 5s stddev)") {
+            prefs.tuningGpsSmoothingWindowMs = 10_000L
+            prefs.tuningGpsSmoothingStddevMs = 5_000L
+            refreshSliderBindings()
+        }
+        label("GPS smoothing preview (raw vs smoothed synthetic track)")
+        smoothingPreviewView = SmoothingPreviewView(this)
+        content().addView(smoothingPreviewView!!, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(180)
+        ))
         slider("GPS speed threshold", 1.0, 30.0, 1.0, { prefs.tuningGpsSpeedThresholdMps.toDouble() },
             { prefs.tuningGpsSpeedThresholdMps = it.toFloat() }, "m/s", 15.0,
             "GPS segments implied speed above this are rejected unless accuracy is high " +
@@ -421,6 +444,11 @@ class SettingsActivity : AppLockActivity() {
             { prefs.importMaxMb = it.toInt() }, "MB", 10.0,
             "Files larger than this are refused when importing GPX — a guard " +
                 "against accidentally importing something absurd.")
+        switch("Smooth imported GPX tracks", { prefs.importSmoothingEnabled },
+            { prefs.importSmoothingEnabled = it },
+            "When enabled, the distance of an imported GPX track is recomputed from a " +
+                "Gaussian-smoothed track (uses the GPS smoothing window/stddev above). " +
+                "The raw GPS points are still stored unchanged.")
         slider("Rolling-distance window", 7.0, 53.0, 1.0, { prefs.rollingWindowDays.toDouble() },
             { prefs.rollingWindowDays = it.toInt() }, "d", 30.0,
             "Length of the rolling distance window in the statistics chart.")
@@ -509,6 +537,7 @@ class SettingsActivity : AppLockActivity() {
         expandedSections.clear()
         sliderBindings.clear()
         lastBackupView = null
+        smoothingPreviewView = null
         buildAll()
         filterSections(searchQuery)
         scrollView.scrollTo(0, 0)
@@ -761,6 +790,8 @@ class SettingsActivity : AppLockActivity() {
                 if (binding.unit.isBlank()) "" else " ${binding.unit}"
             binding.bar.contentDescription = "${binding.labelText}, ${binding.valueView.text}"
         }
+        // Redraw the smoothing preview with the freshly committed window/stddev values.
+        smoothingPreviewView?.invalidate()
     }
 
     private fun text(
@@ -833,4 +864,107 @@ class SettingsActivity : AppLockActivity() {
     private fun formatTimestamp(ms: Long): String =
         if (ms == 0L) "never"
         else java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.getDefault()).format(java.util.Date(ms))
+
+    /**
+     * Draws a synthetic noisy GPS track (raw) and its Gaussian-smoothed version using the
+     * current GPS smoothing prefs. Raw is drawn thin in gray; smoothed is thick in accent.
+     */
+    private inner class SmoothingPreviewView(context: android.content.Context) : android.view.View(context) {
+        private val rawPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = resources.getColor(R.color.rt_on_surface_variant, theme)
+            style = android.graphics.Paint.Style.STROKE
+            strokeWidth = dp(2).toFloat()
+        }
+        private val smoothPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = resources.getColor(R.color.rt_primary, theme)
+            style = android.graphics.Paint.Style.STROKE
+            strokeWidth = dp(4).toFloat()
+        }
+        private val raw: List<GpsEntity> = buildSyntheticTrack()
+
+        private fun buildSyntheticTrack(): List<GpsEntity> {
+            val rnd = java.util.Random(1234)
+            return (0 until 40).map { i ->
+                val t = i * 1000L
+                val lat = 52.520000 + i * 0.0000125 + (rnd.nextDouble() - 0.5) * 0.00004
+                val lng = 13.405000 + i * 0.0000125 + (rnd.nextDouble() - 0.5) * 0.00004
+                GpsEntity(
+                    runId = 0L,
+                    timestamp = t,
+                    latitude = lat,
+                    longitude = lng,
+                    altitudeMeters = 0.0,
+                    horizontalAccuracyMeters = 10f,
+                    verticalAccuracyMeters = 10f,
+                    speedMetersPerSecond = 0f,
+                    bearingDegrees = 0f,
+                    provider = "synthetic",
+                    measurementQuality = 1,
+                )
+            }
+        }
+
+        override fun onDraw(canvas: android.graphics.Canvas) {
+            super.onDraw(canvas)
+            val canvasWidth = width
+            val canvasHeight = height
+            val padding = dp(12).toFloat()
+
+            val smoothed = if (raw.size >= 2) {
+                GpxSmoother.smooth(
+                    raw,
+                    prefs.tuningGpsSmoothingWindowMs,
+                    prefs.tuningGpsSmoothingStddevMs,
+                )
+            } else raw
+
+            val minLat = raw.minOf { it.latitude }
+            val maxLat = raw.maxOf { it.latitude }
+            val minLng = raw.minOf { it.longitude }
+            val maxLng = raw.maxOf { it.longitude }
+
+            val scaleX = (canvasWidth - 2 * padding) / (maxLng - minLng)
+            val scaleY = (canvasHeight - 2 * padding) / (maxLat - minLat)
+            val scale = minOf(scaleX, scaleY)
+
+            val drawWidth = (maxLng - minLng) * scale
+            val drawHeight = (maxLat - minLat) * scale
+            val originX = padding + (canvasWidth - 2 * padding - drawWidth) / 2
+            val originY = padding + (canvasHeight - 2 * padding - drawHeight) / 2
+
+            rawPaint.color = resources.getColor(R.color.rt_on_surface_variant, theme)
+            smoothPaint.color = resources.getColor(R.color.rt_primary, theme)
+
+            fun trackPath(points: List<GpsEntity>): android.graphics.Path {
+                val path = android.graphics.Path()
+                val first = points[0]
+                path.moveTo(
+                    (originX + (first.longitude - minLng) * scale).toFloat(),
+                    (originY + drawHeight - (first.latitude - minLat) * scale).toFloat(),
+                )
+                for (p in points.drop(1)) {
+                    path.lineTo(
+                        (originX + (p.longitude - minLng) * scale).toFloat(),
+                        (originY + drawHeight - (p.latitude - minLat) * scale).toFloat(),
+                    )
+                }
+                return path
+            }
+
+            canvas.drawPath(trackPath(raw), rawPaint)
+            canvas.drawPath(trackPath(smoothed), smoothPaint)
+
+            // Legend: raw = gray, smoothed = accent.
+            val legendPaint = android.graphics.Paint().apply {
+                color = resources.getColor(R.color.rt_on_surface_variant, theme)
+                textSize = dp(12).toFloat()
+            }
+            canvas.drawText("raw", padding + 2, canvasHeight - padding - 2, legendPaint)
+            val legendPaintAccent = android.graphics.Paint().apply {
+                color = resources.getColor(R.color.rt_primary, theme)
+                textSize = dp(12).toFloat()
+            }
+            canvas.drawText("smoothed", padding + 2, canvasHeight - padding - 10, legendPaintAccent)
+        }
+    }
 }
