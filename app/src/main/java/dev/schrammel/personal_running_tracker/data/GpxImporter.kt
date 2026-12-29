@@ -10,6 +10,7 @@ import java.io.StringReader
 import org.xml.sax.InputSource
 import java.time.Instant
 import java.time.format.DateTimeFormatter
+import dev.schrammel.personal_running_tracker.domain.gps.GpxSmoother
 
 class GpxImporter {
 
@@ -29,6 +30,9 @@ class GpxImporter {
         maxXmlChars: Long = MAX_XML_CHARS.toLong(),
         maxImportMb: Int = 10,
         runId: Long = System.currentTimeMillis(),
+        smoothTrack: Boolean = false,
+        smoothingWindowMs: Long = 30_000L,
+        smoothingStddevMs: Long = 10_000L,
     ): ImportResult {
         val sizeMb = xmlContent.length / 1_000_000.0
         if (sizeMb > maxImportMb.toDouble()) {
@@ -94,7 +98,47 @@ class GpxImporter {
             observations.add(obs)
         }
 
-        totalDistance = calculateDistance(observations)
+        val rawDistance = calculateDistance(observations)
+        // Optional Gaussian smoothing of the imported track (project rule: raw GPS rows
+        // remain stored unchanged; smoothing only feeds the derived distance).
+        val smoothedCoordinates: List<Pair<Double, Double>> =
+            if (smoothTrack && observations.size >= 2) {
+                val entities = observations.map { obs ->
+                    GpsEntity(
+                        runId = obs.runId,
+                        timestamp = obs.timestamp,
+                        latitude = obs.latitude,
+                        longitude = obs.longitude,
+                        altitudeMeters = obs.altitudeMeters,
+                        horizontalAccuracyMeters = obs.horizontalAccuracyMeters,
+                        verticalAccuracyMeters = obs.verticalAccuracyMeters,
+                        speedMetersPerSecond = obs.speedMetersPerSecond,
+                        bearingDegrees = obs.bearingDegrees,
+                        provider = obs.provider,
+                        measurementQuality = obs.measurementQuality,
+                    )
+                }
+                val smoothed = GpxSmoother.smooth(entities, smoothingWindowMs, smoothingStddevMs)
+                smoothed.map { it.latitude to it.longitude }
+            } else {
+                emptyList()
+            }
+        val smoothedDistance = if (smoothedCoordinates.size >= 2) {
+            var total = 0.0
+            var prev: Pair<Double, Double>? = null
+            for (p in smoothedCoordinates) {
+                if (prev != null) {
+                    total += haversineDistance(prev.first, prev.second, p.first, p.second)
+                }
+                prev = p
+            }
+            total
+        } else 0.0
+        // Sanity guard identical to RunFinalizer: fall back to raw distance when the
+        // smoothed result is implausible.
+        totalDistance = if (smoothedDistance > 0.0 && rawDistance > 0.0 &&
+            smoothedDistance <= rawDistance * 2.0
+        ) smoothedDistance else rawDistance
 
         val run = RunRecord(
             id = runId,

@@ -328,7 +328,7 @@ class MainActivity : AppLockActivity() {
     /** Updates the live map polyline from the service's in-memory GPS track. */
     private fun updateLiveMap() {
         val source = liveTrackSource ?: return
-        val points = trackingService?.currentTrackSnapshot().orEmpty()
+        val points = trackingService?.currentDisplayTrackSnapshot().orEmpty()
         if (points.size < 2) return
         if (points.size == liveMapLastPointCount) return
         liveMapLastPointCount = points.size
@@ -902,6 +902,7 @@ class MainActivity : AppLockActivity() {
             uris.forEachIndexed { index, uri ->
                 try {
                     val maxMb = dev.schrammel.personal_running_tracker.settings.TrackingPreferences(this@MainActivity).importMaxMb
+                    val importPrefs = dev.schrammel.personal_running_tracker.settings.TrackingPreferences(this@MainActivity)
                     val text = contentResolver.openInputStream(uri)?.bufferedReader()?.use { reader ->
                         val sb = StringBuilder()
                         val buf = CharArray(8192)
@@ -915,7 +916,13 @@ class MainActivity : AppLockActivity() {
                         }
                         sb.toString()
                     } ?: throw IllegalStateException("Cannot read selected file")
-                    val result = GpxImporter().importGpx(text, runId = System.currentTimeMillis() + index)
+                    val result = GpxImporter().importGpx(
+                        text,
+                        runId = System.currentTimeMillis() + index,
+                        smoothTrack = importPrefs.importSmoothingEnabled,
+                        smoothingWindowMs = importPrefs.tuningGpsSmoothingWindowMs,
+                        smoothingStddevMs = importPrefs.tuningGpsSmoothingStddevMs,
+                    )
                     val db = AppDatabase.getInstance(applicationContext as Application)
                     db.withTransaction {
                         db.runDao().insertRun(result.run.toEntity())
