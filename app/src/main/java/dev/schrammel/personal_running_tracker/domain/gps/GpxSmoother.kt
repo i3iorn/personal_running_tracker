@@ -72,7 +72,7 @@ object GpxSmoother {
 
       for (k in iStart..iEnd) {
         val rawK = raw[k]
-        val dt = (rawK.timestamp - tCenter).coerceAtLeast(0L)
+        val dt = Math.abs(rawK.timestamp - tCenter)
         val w = Math.exp(-(dt * dt) / (2.0 * stddevSq)) // Gaussian kernel
         sumW += w
         weightedLat += w * rawK.latitude
