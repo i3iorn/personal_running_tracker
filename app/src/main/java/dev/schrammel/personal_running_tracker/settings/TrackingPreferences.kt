@@ -195,6 +195,11 @@ class TrackingPreferences(context: Context) {
         get() = prefs.getLong("tuning_gps_smoothing_stddev_ms", 10_000L).coerceIn(1_000L, 60_000L)
         set(value) { prefs.edit().putLong("tuning_gps_smoothing_stddev_ms", value).apply() }
 
+    /** Smooth imported GPX tracks before distance/pace calculation (raw fixes stay stored). */
+    var importSmoothingEnabled: Boolean
+        get() = prefs.getBoolean("import_smoothing_enabled", true)
+        set(value) { prefs.edit().putBoolean("import_smoothing_enabled", value).apply() }
+
     var tuningStrideLengthMeters: Double
         get() = prefs.getFloat("tuning_stride_length_meters", TrackingTuning.forProfile(trackingProfile).strideLengthMeters.toFloat()).toDouble()
         set(value) { prefs.edit().putFloat("tuning_stride_length_meters", value.toFloat()).apply() }

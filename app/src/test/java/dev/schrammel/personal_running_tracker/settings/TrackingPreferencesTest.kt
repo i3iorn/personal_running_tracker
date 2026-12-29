@@ -410,4 +410,11 @@ class TrackingPreferencesTest {
         prefs.tuningGpsSmoothingStddevMs = 100_000L  // above ceiling
         assertEquals(60_000L, prefs.tuningGpsSmoothingStddevMs)
     }
+
+    @Test
+    fun `import smoothing enabled defaults true and round-trips`() {
+        assertTrue(prefs.importSmoothingEnabled)
+        prefs.importSmoothingEnabled = false
+        assertFalse(prefs.importSmoothingEnabled)
+    }
 }
