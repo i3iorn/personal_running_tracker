@@ -15,6 +15,7 @@ import dev.schrammel.personal_running_tracker.data.AppDatabase
 import dev.schrammel.personal_running_tracker.data.GpsEntity
 import dev.schrammel.personal_running_tracker.data.RunEntity
 import dev.schrammel.personal_running_tracker.domain.PersonalBestTracker
+import dev.schrammel.personal_running_tracker.domain.gps.LiveTrackSmoother
 import dev.schrammel.personal_running_tracker.data.RunDiagnostic
 import dev.schrammel.personal_running_tracker.data.RunEvent
 import dev.schrammel.personal_running_tracker.data.RunStateEntity
@@ -147,6 +148,8 @@ class TrackingService : Service(), SensorAdapter.Callback {
     @Volatile private var activeRouteName: String = ""
     private var offRouteAlerted: Boolean = false
     private val liveTrack = mutableListOf<Pair<Double, Double>>()
+    // Live Gaussian smoothing for the on-screen track; display-only, raw fixes are untouched.
+    @Volatile private var liveSmoother: LiveTrackSmoother? = null
 
     // Public API for MainActivity to query live state
     fun isRunningFlag(): Boolean = isRunning
@@ -168,6 +171,23 @@ class TrackingService : Service(), SensorAdapter.Callback {
         lastLat?.let { latitude -> lastLng?.let { longitude -> latitude to longitude } }
     fun currentTrackSnapshot(): List<Pair<Double, Double>> =
         synchronized(liveTrack) { liveTrack.toList() }
+
+    /**
+     * Track for the live map: Gaussian-smoothed when the user enabled smoothing and the
+     * activity uses GPS. Falls back to the raw track when smoothing is off, the smoother
+     * is not initialized, or the smoothed track is empty. Distance is never derived from
+     * this snapshot, so smoothing cannot corrupt statistics.
+     */
+    fun currentDisplayTrackSnapshot(): List<Pair<Double, Double>> {
+        if (prefs.tuningGpsSmoothingEnabled && activityType == "OUTDOOR_RUN") {
+            val smoother = liveSmoother
+            if (smoother != null) {
+                val smoothed = smoother.snapshot()
+                if (smoothed.isNotEmpty()) return smoothed
+            }
+        }
+        return currentTrackSnapshot()
+    }
 
     /** Current (in-progress) lap number, 1-based. */
     fun currentActivityType(): String = activityType
@@ -386,7 +406,11 @@ class TrackingService : Service(), SensorAdapter.Callback {
             val restored = database.gpsDao().getGpsForRun(runId)
             synchronized(liveTrack) {
                 liveTrack.clear()
-                restored.forEach { liveTrack.add(it.latitude to it.longitude) }
+                // Restore queued fixes with their timestamps for the live smoother.
+                restored.forEach { fix ->
+                    liveSmoother?.add(fix.latitude, fix.longitude, fix.timestamp)
+                    liveTrack.add(fix.latitude to fix.longitude)
+                }
             }
         }
         publishWidgetStatus(force = true)
@@ -479,6 +503,10 @@ class TrackingService : Service(), SensorAdapter.Callback {
             lapStartElapsedMs = 0L
             voiceCuesActive = false
             synchronized(liveTrack) { liveTrack.clear() }
+            liveSmoother = LiveTrackSmoother(
+                windowMs = prefs.tuningGpsSmoothingWindowMs,
+                stddevMs = prefs.tuningGpsSmoothingStddevMs,
+            )
             segmentStartMs = System.currentTimeMillis()
             lastLat = null
             lastLng = null
@@ -914,6 +942,8 @@ class TrackingService : Service(), SensorAdapter.Callback {
         synchronized(liveTrack) {
             liveTrack.add(lat to lng)
             if (liveTrack.size > 5000) liveTrack.removeAt(0)
+            // Keep the smoothed display track in lockstep (raw fixes stay untouched).
+            liveSmoother?.add(lat, lng, location.time)
         }
         requestStartWeatherIfEnabled(lat, lng)
         checkRouteDeviation(lat, lng, accuracy)
@@ -1277,6 +1307,7 @@ class TrackingService : Service(), SensorAdapter.Callback {
         publishWidgetStatus(0L, 0.0, force = true)
         synchronized(pendingGps) { pendingGps.clear() }  // discarded run must not persist queued fixes
         synchronized(liveTrack) { liveTrack.clear() }
+        liveSmoother?.clear()
         clearIntervalWorkout()
         stopLocationUpdates()
         stopSensorUpdates()
