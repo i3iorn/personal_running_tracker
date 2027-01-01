@@ -100,6 +100,13 @@ android {
 
     testOptions {
         unitTests.isIncludeAndroidResources = true
+        unitTests.all { task ->
+            // Robolectric's MavenArtifactFetcher downloads android-all jars from Maven
+            // Central at test runtime (outside Gradle's dependency cache); point it at
+            // the Google-hosted mirror so CI runners don't hit HTTP 429 rate limits.
+            task.systemProperty("robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2")
+            task.systemProperty("robolectric.dependency.repo.id", "maven-central-mirror")
+        }
     }
 }
 
