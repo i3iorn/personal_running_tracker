@@ -48,6 +48,7 @@ Project conventions to obey (from TrackingPreferences.kt, SettingsActivity.kt):
 ### Phase 3 — Analytics Domain (5.2, 5.4)
 - Banister-style fitness/fatigue/freshness metrics are integrated into Statistics using configurable decay periods.
 - Pace-zone time is aggregated from GPS speed samples and boundaries are configurable in Settings.
+- Positioning reliability pass: fine-accuracy GPS criteria, profile-aware fix interval/distance defaults, outdoor accuracy and implied-speed gates (any gap length), consistent smoothed-track distance and splits, outdoor moving-time accounting, and pace fallback to step cadence when GPS accuracy is poor.
 
 ### Phase 4 — Lap Analysis & Notifications (5.5, 5.7)
 - Dedicated Lap action records manual laps; marker events remain separate; enabled auto-laps split at distance thresholds.

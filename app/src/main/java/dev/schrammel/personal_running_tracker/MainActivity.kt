@@ -686,6 +686,7 @@ class MainActivity : AppLockActivity() {
         refreshActiveRouteLabel()
         refreshHistoryFromDatabase()
         val prefs = TrackingPreferences(this)
+        binding.profileText.text = "Tracking Profile: ${prefs.trackingProfile}"
         if (prefs.mediaControlsEnabled) {
             musicController.start()
             musicController.refresh()
@@ -1030,6 +1031,9 @@ class MainActivity : AppLockActivity() {
                 ),
             )
         })
+        // With stable IDs the ListView otherwise keeps the previous anchor item visible
+        // after new runs are prepended, hiding the newest run. Show the newest run at top.
+        if (displayedRuns.isNotEmpty()) binding.runHistoryList.setSelection(0)
         // Render route thumbnails lazily, off the main thread
         val db = AppDatabase.getInstance(applicationContext as Application)
         for (run in displayedRuns) {
@@ -1070,15 +1074,17 @@ class MainActivity : AppLockActivity() {
     private fun showTrackingProfileDialog() {
         val prefs = TrackingPreferences(this)
         val options = arrayOf("Saver", "Balanced", "High Accuracy")
+        // Single-choice items carry their descriptions in the label: AlertDialog cannot
+        // display both a setMessage text and a single-choice list (message hides the list).
+        val labels = arrayOf(
+            "Saver — fewer GPS fixes, lowest battery drain",
+            "Balanced — adaptive GPS and sensor fusion",
+            "High Accuracy — most frequent fixes, highest battery use",
+        )
         val checked = options.indexOf(prefs.trackingProfile).coerceAtLeast(0)
         AlertDialog.Builder(this)
             .setTitle("Tracking profile")
-            .setMessage(
-                "Saver: fewer GPS fixes, lowest battery drain.\n" +
-                    "Balanced: adaptive GPS and sensor fusion defaults.\n" +
-                    "High Accuracy: most frequent fixes, highest battery use."
-            )
-            .setSingleChoiceItems(options, checked) { dialog, which ->
+            .setSingleChoiceItems(labels, checked) { dialog, which ->
                 val selected = options[which]
                 prefs.trackingProfile = selected
                 binding.profileText.text = "Tracking Profile: $selected"
