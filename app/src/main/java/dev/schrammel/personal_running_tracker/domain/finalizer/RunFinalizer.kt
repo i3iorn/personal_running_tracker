@@ -81,27 +81,44 @@ class RunFinalizer(
                 val smoothingEnabled = prefs.tuningGpsSmoothingEnabled
                 val smoothingWindowMs = prefs.tuningGpsSmoothingWindowMs
                 val smoothingStddevMs = prefs.tuningGpsSmoothingStddevMs
-                val smoothedGps = if (activityType == "OUTDOOR_RUN" && gpsRows.size >= 2 && smoothingEnabled) {
+                val smoothingApplied = activityType == "OUTDOOR_RUN" && gpsRows.size >= 2 && smoothingEnabled
+                val smoothedGps = if (smoothingApplied) {
                     GpxSmoother.smooth(gpsRows, smoothingWindowMs, smoothingStddevMs)
                 } else gpsRows
-                val smoothedDistance = if (smoothingEnabled && activityType == "OUTDOOR_RUN" && smoothedGps.size >= 2) {
+                val rawChordDistance = if (activityType == "OUTDOOR_RUN" && gpsRows.size >= 2) {
+                    GpxSmoother.computeDistanceFromSmoothed(gpsRows)
+                } else 0.0
+                val smoothedDistance = if (smoothingApplied) {
                     GpxSmoother.computeDistanceFromSmoothed(smoothedGps)
-                } else distance
-                val finalDistance = if (smoothedDistance > 0.0 && distance > 0.0 &&
-                    smoothedDistance <= distance * 2.0
-                ) smoothedDistance else distance
+                } else 0.0
+                val choice = if (activityType == "OUTDOOR_RUN") {
+                    dev.schrammel.personal_running_tracker.domain.gps.PostRunDistance.chooseOutdoor(
+                        runtimeDistanceMeters = distance,
+                        rawGpsChordMeters = rawChordDistance,
+                        smoothedDistanceMeters = smoothedDistance,
+                        smoothingApplied = smoothingApplied,
+                    )
+                } else dev.schrammel.personal_running_tracker.domain.gps.PostRunDistance.Choice(distance, false)
+                val finalDistance = choice.finalDistanceMeters
+                // Splits must be computed from the exact track that produced finalDistance.
+                val distanceTrackRows = if (choice.useSmoothedTrack) smoothedGps else gpsRows
+                val distanceTrackPoints = distanceTrackRows.map {
+                    GpsPoint(it.latitude, it.longitude, it.altitudeMeters, it.timestamp)
+                }
+                // Pace/speed from moving time when movement was recorded (matches live semantics).
+                val paceDurationSeconds = (if (movingMs > 0L) minOf(movingMs, elapsedMs) else elapsedMs).toDouble() / 1000.0
 
                 val run = RunEntity(
                     id = 0L,
                     startTimestamp = now - elapsedMs,
                     endTimestamp = now,
                     elapsedDurationSeconds = elapsedMs / 1000L,
-                    movingDurationSeconds = movingMs / 1000L,
-                    pausedDurationSeconds = (elapsedMs - movingMs) / 1000L,
+                    movingDurationSeconds = minOf(movingMs, elapsedMs) / 1000L,
+                    pausedDurationSeconds = ((elapsedMs - minOf(movingMs, elapsedMs)).coerceAtLeast(0L)) / 1000L,
                     distanceMeters = finalDistance,
                     originalDistanceMeters = distance,
-                    averagePaceSecondsPerMeter = if (finalDistance > 0.0) (elapsedMs.toDouble() / 1000.0) / finalDistance else 0.0,
-                    averageSpeedMetersPerSecond = if (finalDistance > 0.0) finalDistance / (elapsedMs.toDouble() / 1000.0) else 0.0,
+                    averagePaceSecondsPerMeter = if (finalDistance > 0.0 && paceDurationSeconds > 0.0) paceDurationSeconds / finalDistance else 0.0,
+                    averageSpeedMetersPerSecond = if (finalDistance > 0.0 && paceDurationSeconds > 0.0) finalDistance / paceDurationSeconds else 0.0,
                     elevationGainMeters = gain,
                     elevationLossMeters = loss,
                     stepCount = stepCount,
@@ -133,7 +150,7 @@ class RunFinalizer(
             try {
                 database.withTransaction {
                     recordDiagnostics(generatedRunId, elapsedMs, distance, gpsFixCount, sensorFixCount, rawGpsDistanceMeters, maxAccuracyMetersSeen, batteryStartPct)
-                    computeAndStoreSplits(generatedRunId)
+                    computeAndStoreSplits(generatedRunId, distanceTrackPoints)
                     updatePersonalRecordCache(generatedRunId)
                     val allRuns = database.runDao().getAllRuns()
                     val currentRun = database.runDao().getRunById(generatedRunId)
@@ -240,10 +257,7 @@ class RunFinalizer(
         database.runDiagnosticDao().insertDiagnostic(diagnostic)
     }
 
-    private suspend fun computeAndStoreSplits(runId: Long) {
-        val points = database.gpsDao().getGpsForRun(runId).map {
-            GpsPoint(it.latitude, it.longitude, it.altitudeMeters, it.timestamp)
-        }
+    private suspend fun computeAndStoreSplits(runId: Long, points: List<GpsPoint>) {
         val splits = SplitCalculator.computeSplits(points, prefs.splitLengthMeters)
         database.splitDao().deleteSplitsForRun(runId)
         if (splits.isNotEmpty()) {
