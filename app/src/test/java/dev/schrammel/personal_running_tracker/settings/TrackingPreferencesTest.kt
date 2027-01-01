@@ -412,6 +412,38 @@ class TrackingPreferencesTest {
     }
 
     @Test
+    fun `outdoor speed threshold defaults to 7 and clamps to 1-30`() {
+        assertEquals(7f, prefs.tuningGpsSpeedThresholdMps, 0.001f)
+        prefs.tuningGpsSpeedThresholdMps = 0.5f
+        assertEquals(1f, prefs.tuningGpsSpeedThresholdMps, 0.001f)
+        prefs.tuningGpsSpeedThresholdMps = 50f
+        assertEquals(30f, prefs.tuningGpsSpeedThresholdMps, 0.001f)
+    }
+
+    @Test
+    fun `max accepted accuracy defaults to 60 and clamps to 10-300`() {
+        assertEquals(60f, prefs.tuningGpsMaxAcceptedAccuracyMeters, 0.001f)
+        prefs.tuningGpsMaxAcceptedAccuracyMeters = 45f
+        assertEquals(45f, prefs.tuningGpsMaxAcceptedAccuracyMeters, 0.001f)
+        prefs.tuningGpsMaxAcceptedAccuracyMeters = 5f
+        assertEquals(10f, prefs.tuningGpsMaxAcceptedAccuracyMeters, 0.001f)
+        prefs.tuningGpsMaxAcceptedAccuracyMeters = 500f
+        assertEquals(300f, prefs.tuningGpsMaxAcceptedAccuracyMeters, 0.001f)
+    }
+
+    @Test
+    fun `profile selection updates tuning defaults through canonical names`() {
+        prefs.trackingProfile = "High Accuracy"
+        assertEquals("High Accuracy", prefs.trackingProfile)
+        assertEquals(5_000L, prefs.tuningGpsMinIntervalMs)
+        assertEquals(10f, prefs.tuningGpsMinDistanceMeters, 0.001f)
+        assertEquals(15f, prefs.tuningGpsAccuracyThresholdMeters, 0.001f)
+        prefs.trackingProfile = "Balanced"
+        assertEquals(10_000L, prefs.tuningGpsMinIntervalMs)
+        assertEquals(15f, prefs.tuningGpsMinDistanceMeters, 0.001f)
+    }
+
+    @Test
     fun `import smoothing enabled defaults true and round-trips`() {
         assertTrue(prefs.importSmoothingEnabled)
         prefs.importSmoothingEnabled = false

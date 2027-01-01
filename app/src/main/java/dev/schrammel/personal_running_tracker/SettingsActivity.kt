@@ -197,14 +197,14 @@ class SettingsActivity : AppLockActivity() {
 
         section("Algorithm tuning (overrides profile defaults)", true)
         slider("Balanced: GPS min interval", 1.0, 60.0, 1.0, { prefs.tuningGpsMinIntervalMs / 1000.0 },
-            { prefs.tuningGpsMinIntervalMs = (it * 1000).toLong() }, "s", 30.0,
-            "Baseline fix interval for the Balanced profile's adaptive scheduler.")
+            { prefs.tuningGpsMinIntervalMs = (it * 1000).toLong() }, "s", 10.0,
+            "Baseline fix interval for the Balanced profile's adaptive scheduler (running-adjusted by speed).")
         slider("Balanced: GPS max interval", 60.0, 180.0, 5.0, { prefs.tuningGpsMaxIntervalMs / 1000.0 },
             { prefs.tuningGpsMaxIntervalMs = (it * 1000).toLong() }, "s", 120.0,
             "The scheduler never waits longer than this between fixes, even when " +
                 "movement is stable and confidence is high.")
         slider("Balanced: GPS min distance", 5.0, 55.0, 5.0, { prefs.tuningGpsMinDistanceMeters.toDouble() },
-            { prefs.tuningGpsMinDistanceMeters = it.toFloat() }, "m", 30.0,
+            { prefs.tuningGpsMinDistanceMeters = it.toFloat() }, "m", 15.0,
             "Distance that must be covered before the next fix in Balanced mode.")
         slider("GPS accuracy threshold", 5.0, 55.0, 5.0, { prefs.tuningGpsAccuracyThresholdMeters.toDouble() },
             { prefs.tuningGpsAccuracyThresholdMeters = it.toFloat() }, "m", 30.0,
@@ -241,10 +241,17 @@ class SettingsActivity : AppLockActivity() {
         content().addView(smoothingPreviewView!!, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, dp(180)
         ))
-        slider("GPS speed threshold", 1.0, 30.0, 1.0, { prefs.tuningGpsSpeedThresholdMps.toDouble() },
-            { prefs.tuningGpsSpeedThresholdMps = it.toFloat() }, "m/s", 15.0,
-            "GPS segments implied speed above this are rejected unless accuracy is high " +
-                "(humans cannot run faster than ~43 m/s).")
+        slider("GPS speed threshold", 1.0, 30.0, 0.5, { prefs.tuningGpsSpeedThresholdMps.toDouble() },
+            { prefs.tuningGpsSpeedThresholdMps = it.toFloat() }, "m/s", 7.0,
+            "Outdoor runs: GPS segments with implied speed above this (about 25 km/h by default) " +
+                "are rejected as position bounces unless the fix accuracy is better than 10 m. " +
+                "Applies across gaps of any length.")
+        slider("GPS max accepted accuracy (outdoor)", 10.0, 200.0, 5.0,
+            { prefs.tuningGpsMaxAcceptedAccuracyMeters.toDouble() },
+            { prefs.tuningGpsMaxAcceptedAccuracyMeters = it.toFloat() }, "m", 60.0,
+            "Outdoor runs: fixes reporting worse horizontal accuracy than this are rejected " +
+                "completely and never become route or distance anchors. Lower = cleaner track, " +
+                "fewer accepted fixes in urban canyons.")
         slider("GPS max jump distance", 50.0, 1000.0, 50.0, { prefs.tuningGpsMaxJumpMeters.toDouble() },
             { prefs.tuningGpsMaxJumpMeters = it.toFloat() }, "m", 200.0,
             "GPS jumps longer than this within the time jump window are rejected.")

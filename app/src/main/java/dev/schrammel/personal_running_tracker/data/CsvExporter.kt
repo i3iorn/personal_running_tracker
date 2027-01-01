@@ -102,6 +102,8 @@ class CsvExporter {
             "tuning_gps_max_interval_ms" to prefs.tuningGpsMaxIntervalMs.toString(),
             "tuning_gps_min_distance_meters" to prefs.tuningGpsMinDistanceMeters.toString(),
             "tuning_gps_accuracy_threshold_meters" to prefs.tuningGpsAccuracyThresholdMeters.toString(),
+            "tuning_gps_speed_threshold_mps" to prefs.tuningGpsSpeedThresholdMps.toString(),
+            "tuning_gps_max_accepted_accuracy_m" to prefs.tuningGpsMaxAcceptedAccuracyMeters.toString(),
             "tuning_gps_smoothing_enabled" to prefs.tuningGpsSmoothingEnabled.toString(),
             "tuning_gps_smoothing_window_ms" to prefs.tuningGpsSmoothingWindowMs.toString(),
             "tuning_gps_smoothing_stddev_ms" to prefs.tuningGpsSmoothingStddevMs.toString(),

@@ -163,8 +163,13 @@ class TrackingPreferences(context: Context) {
         set(value) { prefs.edit().putFloat("tuning_gps_accuracy_threshold_meters", value).apply() }
 
     var tuningGpsSpeedThresholdMps: Float
-        get() = prefs.getFloat("tuning_gps_speed_threshold_mps", 15f).coerceIn(1f, 30f)
+        get() = prefs.getFloat("tuning_gps_speed_threshold_mps", 7f).coerceIn(1f, 30f)
         set(value) { prefs.edit().putFloat("tuning_gps_speed_threshold_mps", value).apply() }
+
+    /** Maximum GPS horizontal accuracy (m) accepted for outdoor anchors. */
+    var tuningGpsMaxAcceptedAccuracyMeters: Float
+        get() = prefs.getFloat("tuning_gps_max_accepted_accuracy_m", 60f).coerceIn(10f, 300f)
+        set(value) { prefs.edit().putFloat("tuning_gps_max_accepted_accuracy_m", value).apply() }
 
     var tuningGpsMaxJumpMeters: Float
         get() = prefs.getFloat("tuning_gps_max_jump_meters", 200f).coerceIn(50f, 1000f)
