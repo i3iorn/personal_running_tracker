@@ -7,11 +7,19 @@ import org.junit.Test
 class TrackingTuningTest {
 
     @Test
-    fun `balanced profile uses conservative defaults`() {
+    fun `balanced profile uses running-sensible defaults`() {
         val t = TrackingTuning.forProfile("BALANCED")
-        assertEquals(30_000L, t.gpsMinIntervalMs)
-        assertEquals(30f, t.gpsMinDistanceMeters, 0.01f)
+        assertEquals(10_000L, t.gpsMinIntervalMs)
+        assertEquals(15f, t.gpsMinDistanceMeters, 0.01f)
         assertEquals(0.75, t.strideLengthMeters, 1e-9)
+    }
+
+    @Test
+    fun `profile names in title case map to their tuning`() {
+        // TrackingPreferences.trackingProfile returns "Saver" and "High Accuracy".
+        assertEquals(60_000L, TrackingTuning.forProfile("Saver").gpsMinIntervalMs)
+        assertEquals(5_000L, TrackingTuning.forProfile("High Accuracy").gpsMinIntervalMs)
+        assertEquals(10f, TrackingTuning.forProfile("High Accuracy").gpsMinDistanceMeters, 0.01f)
     }
 
     @Test
@@ -34,6 +42,6 @@ class TrackingTuningTest {
     @Test
     fun `unknown profile falls back to balanced`() {
         val t = TrackingTuning.forProfile("NONSENSE")
-        assertEquals(30_000L, t.gpsMinIntervalMs)
+        assertEquals(10_000L, t.gpsMinIntervalMs)
     }
 }

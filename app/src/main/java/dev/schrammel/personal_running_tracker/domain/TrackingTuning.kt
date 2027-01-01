@@ -5,11 +5,11 @@
  */
 class TrackingTuning(
     /** Minimum interval between GPS fixes (ms). */
-    val gpsMinIntervalMs: Long = 30_000L,
+    val gpsMinIntervalMs: Long = 10_000L,
     /** Maximum interval between GPS fixes (ms). */
     val gpsMaxIntervalMs: Long = 120_000L,
     /** Minimum distance travelled before a GPS fix is requested. */
-    val gpsMinDistanceMeters: Float = 30f,
+    val gpsMinDistanceMeters: Float = 15f,
     /** GPS horizontal accuracy threshold (meters). Larger = poorer GPS quality. */
     val gpsAccuracyThresholdMeters: Float = 30f,
     /** Stride length used when step-based distance estimation is active. */
@@ -26,7 +26,8 @@ class TrackingTuning(
 ) {
     companion object {
         /** Build from a battery profile — used when the feature flag is off. */
-        fun forProfile(profile: String): TrackingTuning = when (profile) {
+        fun forProfile(profile: String): TrackingTuning =
+            when (profile.trim().uppercase().replace(' ', '_')) {
             "SAVER" -> TrackingTuning(
                 gpsMinIntervalMs = 60_000L,
                 gpsMaxIntervalMs = 300_000L,
