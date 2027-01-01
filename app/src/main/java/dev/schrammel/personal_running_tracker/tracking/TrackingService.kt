@@ -246,6 +246,13 @@ class TrackingService : Service(), SensorAdapter.Callback {
      * step sensor (false), so the UI can skip the accuracy gate for sensors. */
     fun currentSpeedInfo(): Pair<Double?, Boolean> {
         val gps = smoothedGpsSpeedMps()
+        if (gps != null) {
+            val acc = lastAccuracyMeters
+            // Poor GPS accuracy -> prefer step-cadence speed so pace isn't gated to --:--.
+            if (acc != null && acc <= prefs.paceMaxAccuracyMeters) return gps to true
+            val step = stepSpeedMps()
+            if (step != null) return step to false
+        }
         if (gps != null) return gps to true
         val step = stepSpeedMps()
         return step to false
@@ -774,12 +781,12 @@ class TrackingService : Service(), SensorAdapter.Callback {
     }
 
     private fun locationRequestParams(profile: String, adaptiveIntervalMs: Long): Pair<Long, Float> {
-        val minTime = prefs.tuningGpsMinIntervalMs.coerceAtLeast(1_000L)
         val minDistance = prefs.tuningGpsMinDistanceMeters.coerceAtLeast(1f)
         return when (profile) {
             "Saver" -> Pair(prefs.saverGpsMinIntervalMs, prefs.saverGpsMinDistanceMeters)
             "High Accuracy" -> Pair(prefs.highAccuracyGpsMinIntervalMs, prefs.highAccuracyGpsMinDistanceMeters)
-            else -> Pair(minTime, minDistance)
+            // Honor the adaptive interval computed from speed rather than discarding it.
+            else -> Pair(adaptiveIntervalMs.coerceIn(1_000L, 600_000L), minDistance)
         }
     }
 
@@ -803,9 +810,12 @@ class TrackingService : Service(), SensorAdapter.Callback {
 
     private fun CriteriaProvider(): android.location.Criteria = android.location.Criteria().apply {
         isBearingRequired = false
-        isSpeedRequired = false
+        // Ask for speed-bearing, fine-accuracy GNSS fixes: with accuracy left at
+        // ACCURACY_NO_REQUIREMENT the platform picks network-grade fused fixes (100-300 m).
+        isSpeedRequired = true
         isAltitudeRequired = false
-        // accuracy = android.location.Criteria.ACCURACY_HIGH  // Removed: ACCURACY_HIGH is out of range [0, 2] in Android 35
+        // Valid range is ACCURACY_NO_REQUIREMENT(0)..ACCURACY_COARSE(2); FINE == 1.
+        accuracy = android.location.Criteria.ACCURACY_FINE
     }
 
     override fun onStepCount(totalSteps: Long) {
@@ -854,29 +864,43 @@ class TrackingService : Service(), SensorAdapter.Callback {
         val gapMs = if (lastFixTimeMs > 0) (timeMs - lastFixTimeMs).coerceAtLeast(0) else 0L
         val segment = if (prevLat != null && prevLng != null) haversineMeters(prevLat, prevLng, lat, lng) else 0.0
         val accuracy = location.accuracy.coerceAtLeast(0f)
-        // Outlier rejection: a wild inaccurate fix must not poison the route,
-        // distance, splits or map. Drop it entirely and keep the previous anchor.
-        if (dev.schrammel.personal_running_tracker.domain.gps.FixPlausibility.isImplausible(
-                segment, gapMs, accuracy
-        )) {
-            return
-        }
-
         val speedThresholdMps = prefs.tuningGpsSpeedThresholdMps.toDouble()
         val maxJumpMeters = prefs.tuningGpsMaxJumpMeters.toDouble()
         val stationaryThresholdMeters = prefs.tuningGpsStationaryThresholdMeters.toDouble()
         val stationaryTimeoutMs = prefs.tuningGpsStationaryTimeoutMs
 
-        // Reject implausible fixes: segment speed beyond human/vehicle plausibility
-        // unless the fix itself is highly accurate (accurate high-speed fixes are legitimate).
-        val segmentSpeedMps = if (gapMs > 0L) segment / (gapMs / 1000.0) else 0.0
-        if (segmentSpeedMps > speedThresholdMps && accuracy > prefs.tuningGpsAccuracyThresholdMeters) {
-            return
-        }
-
-        // Reject GPS jumps: huge distance over short time is a glitch, not real movement.
-        if (segment > maxJumpMeters && gapMs < 10_000L) {
-            return
+        if (activityType == "OUTDOOR_RUN") {
+            // Outdoor running gate: reject inaccurate fixes outright, cap implied speed
+            // across gaps of ANY length (so sparse-fix jumps are caught), and keep the
+            // previous anchor so the next good fix bridges cleanly.
+            val rejection = dev.schrammel.personal_running_tracker.domain.gps.FixPlausibility
+                .rejectForOutdoorRun(
+                    segmentMeters = segment,
+                    gapMs = gapMs,
+                    hasAnchor = prevLat != null && prevLng != null,
+                    accuracyMeters = if (location.hasAccuracy()) accuracy else 0f,
+                    maxAcceptedAccuracyMeters = prefs.tuningGpsMaxAcceptedAccuracyMeters,
+                    maxSpeedMps = speedThresholdMps,
+                    maxJumpMeters = maxJumpMeters,
+                )
+            if (rejection != null) {
+                Log.d("TrackingService", "Rejected outdoor fix ($rejection, acc=${accuracy}m, gap=${gapMs}ms)")
+                return
+            }
+        } else {
+            // Non-outdoor activities keep the generic implausibility and jump checks.
+            if (dev.schrammel.personal_running_tracker.domain.gps.FixPlausibility.isImplausible(
+                    segment, gapMs, accuracy
+            )) {
+                return
+            }
+            val segmentSpeedMps = if (gapMs > 0L) segment / (gapMs / 1000.0) else 0.0
+            if (segmentSpeedMps > speedThresholdMps && accuracy > prefs.tuningGpsAccuracyThresholdMeters) {
+                return
+            }
+            if (segment > maxJumpMeters && gapMs < 10_000L) {
+                return
+            }
         }
 
         // Stationary GPS noise filter: if we haven't moved beyond the stationary threshold
@@ -930,6 +954,9 @@ class TrackingService : Service(), SensorAdapter.Callback {
         val moving = !isPaused && gapMs > 0 && effectiveSpeed <= topSpeedPauseMps &&
             (!prefs.autoPauseEnabled || effectiveSpeed >= stationaryThresholdMps || stepsGrew)
         if (moving) {
+            // Outdoor moving time must feed movingSegmentMs too; previously only indoor
+            // step counting updated it, leaving outdoor runs with 0 s moving time.
+            if (activityType == "OUTDOOR_RUN") movingSegmentMs += gapMs
             if (effectiveSpeed >= prefs.runningSpeedThresholdMps) runSegmentMs += gapMs
             else walkSegmentMs += gapMs
         }
